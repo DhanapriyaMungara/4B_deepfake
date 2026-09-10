@@ -1,0 +1,18 @@
+# SecureX Backend Requirements
+# Python: 3.13.x
+#
+# Install all dependencies with:
+#   python -m pip install -r requirements.txt
+
+fastapi==0.141.1
+uvicorn==0.52.4
+sqlalchemy==2.0.52
+psycopg2-binary==2.9.12
+python-dotenv==1.1.1
+python-multipart==0.0.32
+email-validator==2.3.0
+passlib[bcrypt]==1.7.4
+bcrypt==5.0.0
+python-jose[cryptography]==3.5.0
+cryptography==50.0.1
+#python -m pip install -r requirements.txt
