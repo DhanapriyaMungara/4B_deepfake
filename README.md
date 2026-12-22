@@ -33,7 +33,7 @@ SecureX preserves the original FastAPI + PostgreSQL + HTML/CSS/JS cybersecurity 
 | Audio | `mo-thecreator/Deepfake-audio-detection` | Apache 2.0 | ~361 MB | Synthetic / spoofed vs real speech detection |
 | Image (optional) | `Organika/sdxl-detector` | Apache 2.0 | ~350 MB | SDXL / AI-generated image detection (`--include-sdxl`) |
 
-> **Important Note on `id2label`**: Audio checkpoint uses `0='fake', 1='real'`, while the image checkpoint uses `0='Realism', 1='Deepfake'`. SecureX reads `config.json` dynamically at load time so labels are never inverted.
+> **Important Note on `id2label` (Verified 2026-12-22)**: Audio checkpoint uses `0='fake', 1='real'`. Upstream `prithivMLmods/Deep-Fake-Detector-v2-Model` declares `0='Realism', 1='Deepfake'` in `config.json`, but empirical validation on labelled real/fake images (`n=17`, Hemg + UniDataPro) proved the logits are swapped (`AUC 0.0278 → 0.9394` when corrected). SecureX applies an explicit, documented `id2label_override: {0: 'Deepfake', 1: 'Realism'}` in `backend/media_engine/config.py`.
 
 ---
 
@@ -90,9 +90,16 @@ cd /d "C:\Users\M.Dhanapriya\OneDrive\Desktop\4B_Deepfake\backend"
 
 ---
 
+## Feature Verification Status (See `TEST_RESULTS.md`)
+- **Implemented & Tested**: FastAPI + PostgreSQL 18 additive schema (`users=2, analyses=70, awareness_patterns=4` preserved); bcrypt/JWT auth & multi-user media isolation; Privacy Gate (UPI/card fixes); URL/message/email detection (clamped 0–100 + local `.joblib`); anonymous Community Awareness; magic-byte/UUID upload security & cleanup; sequential Agentic Orchestrator; Image ViT (with verified `id2label_override` + real gradient saliency); Audio Wav2Vec2 (with non-speech/quality suitability gate); Frame-based Video + FFmpeg audio extraction; ReportLab PDF export; live Chrome CDP walkthrough (`14/14` steps passed, `0` page exceptions).
+- **Benchmark-Validated (Small Subsets Only)**: Image ViT (`n=12` Hemg: `acc=0.917, auc=0.972`; `n=17` cross-dataset: `acc=0.882, auc=0.939`); Audio Wav2Vec2 (`n=12` CC-BY-4.0 speech: `acc=0.750, auc=0.833`; degrades under 20 dB noise); Video frame-based check (`n=6` MP4s: misses Celeb-DF v2 face-swaps).
+- **Known Partial / Caveat**: Legacy `test_detector.py` reports **7/10** (3/10 rule-weight expectation mismatches preserved intentionally). Model scores are **uncalibrated softmax outputs**, not statistically calibrated probabilities.
+- **Deferred / Not Implemented**: Large-scale held-out calibration & benchmarking; dedicated temporal 3D video face-swap/lip-sync model; `c2pa-python` cryptographic signature verification (header marker check only); Google Cloud Vision public-web image search; Screenshot OCR threat extraction.
+
 ## Known Limitations & Future Scope
-1. **Calibration**: Current model outputs are uncalibrated softmax scores, not statistically calibrated probabilities. Calibration requires a held-out, labeled validation dataset.
-2. **Audio Dataset Transparency**: The upstream `mo-thecreator/Deepfake-audio-detection` model card does not fully document its training corpus; evaluate on local domain-relevant recordings before relying on thresholds.
-3. **Video Temporal Modeling**: Video detection is frame-based plus extracted audio anti-spoofing and a basic motion/energy correlation heuristic — not a neural lip-sync or 3D spatio-temporal video model.
-4. **C2PA Cryptographic Verification**: Uses lightweight JUMBF header scanning unless `c2pa-python` is installed.
-5. **Optional Extensions (Not Enabled)**: Google Cloud Vision public-web image search and Screenshot OCR remain clearly disabled until credentials/OCR pipeline are properly configured.
+1. **Calibration**: Current model outputs are uncalibrated softmax scores, not statistically calibrated probabilities. Calibration requires a larger held-out, labeled validation dataset.
+2. **Upstream Image Label Swap**: Verified override (`0=Deepfake, 1=Realism`) corrects `prithivMLmods/Deep-Fake-Detector-v2-Model`'s swapped `config.json`.
+3. **Audio Noise & Dataset Transparency**: `mo-thecreator/Deepfake-audio-detection` collapsed under 20 dB Gaussian noise (`recall=0.000`) and had higher FPR under 8 kHz resampling (`0.500`). Non-speech/short clips are gated to `Inconclusive`.
+4. **Video Temporal Modeling**: Video detection is frame-based plus extracted audio anti-spoofing and a basic motion/energy correlation heuristic — it missed both Celeb-DF v2 face-swap test videos.
+5. **C2PA Cryptographic Verification**: Uses lightweight JUMBF header scanning unless `c2pa-python` is installed.
+6. **Optional Extensions (Not Enabled)**: Google Cloud Vision public-web image search and Screenshot OCR remain clearly disabled until credentials/OCR pipeline are properly configured.

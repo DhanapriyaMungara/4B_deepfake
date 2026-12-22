@@ -195,6 +195,99 @@ class MediaQualityAgent:
             silence_ratio = 0.0
             snr_proxy_db = 0.0
 
+        # -------------------------------------------------
+        # SPEECH-SUITABILITY CHECKS
+        # -------------------------------------------------
+        # Anti-spoofing models (Wav2Vec2) are trained on human
+        # speech. Pure tones, DTMF beeps, steady noise, or
+        # near-silent clips are out-of-distribution and often
+        # trigger extreme uncalibrated 'fake' scores (e.g. 1.0).
+        # -------------------------------------------------
+        speech_reasons: list[str] = []
+        rms_mod_cv = 0.0
+        zcr_std = 0.0
+        spec_flatness_mean = 0.0
+        spec_centroid_mean = 0.0
+        top_bin_energy_ratio = 0.0
+        spec_bw_mean = 0.0
+        active_speech_band_ratio = 0.0
+
+        try:
+            import librosa
+
+            # Frame-level amplitude modulation (human speech alternates
+            # syllables/pauses; pure tones & steady noise have flat envelopes)
+            if n_frames >= 8:
+                rms_mean = float(np.mean(frame_rms)) + 1e-9
+                rms_mod_cv = float(np.std(frame_rms) / rms_mean)
+            else:
+                rms_mod_cv = 0.0
+
+            zcr = librosa.feature.zero_crossing_rate(y=x, frame_length=512, hop_length=256)[0]
+            zcr_std = float(np.std(zcr)) if len(zcr) else 0.0
+
+            stft_mag = np.abs(librosa.stft(x, n_fft=1024, hop_length=256))
+            power = stft_mag ** 2
+            total_power = float(np.sum(power)) + 1e-12
+
+            # Concentration in top 3 frequency bins catches sine/harmonic test tones
+            mean_bin_power = np.mean(power, axis=1)
+            top3_ratio = float(np.sum(np.sort(mean_bin_power)[-3:]) / (np.sum(mean_bin_power) + 1e-12))
+            top_bin_energy_ratio = top3_ratio
+
+            # Fraction of energy inside typical speech core band (100 Hz - 4000 Hz)
+            freqs = librosa.fft_frequencies(sr=sample_rate, n_fft=1024)
+            speech_mask = (freqs >= 100.0) & (freqs <= 4000.0)
+            active_speech_band_ratio = float(np.sum(power[speech_mask, :]) / total_power)
+
+            flatness = librosa.feature.spectral_flatness(S=stft_mag)[0]
+            spec_flatness_mean = float(np.mean(flatness)) if len(flatness) else 0.0
+            spec_centroid_mean = float(
+                np.mean(librosa.feature.spectral_centroid(S=stft_mag, sr=sample_rate))
+            )
+            spec_bw_mean = float(
+                np.mean(librosa.feature.spectral_bandwidth(S=stft_mag, sr=sample_rate))
+            )
+
+            # Evaluate out-of-distribution / non-speech indicators
+            if top_bin_energy_ratio > 0.72:
+                speech_reasons.append(
+                    f"Audio energy is heavily concentrated in a few narrow frequencies "
+                    f"(top-3 bin ratio {top_bin_energy_ratio:.2f}), consistent with a synthetic tone, beep, or hum rather than natural speech."
+                )
+            if spec_flatness_mean > 0.45:
+                speech_reasons.append(
+                    f"High spectral flatness ({spec_flatness_mean:.2f}), consistent with broadband noise or static rather than human speech."
+                )
+            if n_frames >= 12 and rms_mod_cv < 0.20 and zcr_std < 0.02:
+                speech_reasons.append(
+                    f"Audio envelope and zero-crossing rate are abnormally steady "
+                    f"(RMS CV {rms_mod_cv:.2f}, ZCR std {zcr_std:.3f}), lacking typical syllable/pause variation of speech."
+                )
+            if active_speech_band_ratio < 0.35:
+                speech_reasons.append(
+                    f"Most energy lies outside the primary speech band 100–4000 Hz "
+                    f"(in-band ratio {active_speech_band_ratio:.2f})."
+                )
+            if spec_bw_mean < 450.0 and top_bin_energy_ratio > 0.45:
+                speech_reasons.append(
+                    f"Very narrow spectral bandwidth ({spec_bw_mean:.0f} Hz) inconsistent with wideband human speech."
+                )
+        except Exception as exc:
+            warnings.append(f"Extended speech-suitability analysis skipped: {exc}")
+
+        # Hard suitability gates from core audio quality metrics
+        if duration_sec < 1.0:
+            speech_reasons.append(
+                f"Recording is too short ({duration_sec:.2f}s < 1.0s) for reliable speech anti-spoofing."
+            )
+        if silence_ratio > 0.85 or rms < 0.003:
+            speech_reasons.append(
+                "Recording is mostly silent or too quiet to contain analyzable speech."
+            )
+
+        speech_suitable = len(speech_reasons) == 0
+
         metrics = {
             "duration_seconds": round(duration_sec, 2),
             "original_sample_rate": original_sr or sample_rate,
@@ -204,6 +297,15 @@ class MediaQualityAgent:
             "clipping_ratio": round(clipping_ratio, 4),
             "silence_ratio": round(silence_ratio, 4),
             "estimated_snr_proxy_db": snr_proxy_db,
+            "rms_modulation_cv": round(rms_mod_cv, 3),
+            "zcr_std": round(zcr_std, 4),
+            "spectral_flatness_mean": round(spec_flatness_mean, 4),
+            "spectral_centroid_hz": round(spec_centroid_mean, 1),
+            "spectral_bandwidth_hz": round(spec_bw_mean, 1),
+            "top3_bin_energy_ratio": round(top_bin_energy_ratio, 4),
+            "speech_band_energy_ratio": round(active_speech_band_ratio, 4),
+            "speech_suitable": speech_suitable,
+            "speech_suitability_reasons": speech_reasons,
         }
 
         if duration_sec < 1.5:
@@ -228,14 +330,19 @@ class MediaQualityAgent:
             warnings.append(
                 f"Low estimated signal-to-noise ratio ({snr_proxy_db:.1f} dB). Background noise or steady hum may reduce accuracy."
             )
+        for reason in speech_reasons:
+            warnings.append(f"Speech-suitability gate: {reason}")
 
         elapsed_ms = int((time.perf_counter() - started) * 1000)
+        tier = "low" if not speech_suitable else self._quality_tier(warnings)
         return {
             "agent": self.name,
             "status": "completed",
             "metrics": metrics,
             "warnings": warnings,
-            "quality_tier": self._quality_tier(warnings),
+            "quality_tier": tier,
+            "speech_suitable": speech_suitable,
+            "speech_suitability_reasons": speech_reasons,
             "processing_time_ms": elapsed_ms,
         }
 

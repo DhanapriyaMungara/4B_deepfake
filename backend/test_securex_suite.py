@@ -270,7 +270,7 @@ def test_end_to_end_image_and_audio_workflow_with_cleanup():
         assert r_pdf.headers["content-type"] == "application/pdf"
         assert r_pdf.content.startswith(b"%PDF")
 
-        # Valid audio analysis -> DB
+        # Valid audio analysis -> DB (pure sine tone MUST fail speech-suitability -> Inconclusive!)
         wav = _make_wav_bytes()
         r_aud = client.post(
             "/media/analyze/audio",
@@ -282,12 +282,17 @@ def test_end_to_end_image_and_audio_workflow_with_cleanup():
         aud_body = r_aud.json()
         created_ids.append(aud_body["id"])
         assert aud_body["temp_file_deleted"] is True
-        assert aud_body["assessment_category"] in {
-            "Potentially manipulated",
-            "No strong manipulation indicators detected",
-            "Inconclusive",
-            "Model unavailable",
-        }
+        assert aud_body["quality_assessment"]["speech_suitable"] is False
+        assert aud_body["assessment_category"] == "Inconclusive"
+
+        # Multi-user ownership isolation check (read-only on existing users)
+        users = db.query(User).limit(2).all()
+        if len(users) >= 2:
+            other_token = create_access_token({"sub": str(users[1].id)})
+            other_headers = {"Authorization": f"Bearer {other_token}"}
+            assert client.get(f"/media/history/{img_body['id']}", headers=other_headers).status_code == 404
+            assert client.get(f"/media/history/{img_body['id']}/report.pdf", headers=other_headers).status_code == 404
+            assert client.delete(f"/media/history/{img_body['id']}", headers=other_headers).status_code == 404
 
         # Clean up test records via API DELETE
         for cid in created_ids:

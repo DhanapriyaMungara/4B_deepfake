@@ -104,7 +104,8 @@ class ImageAnalysisAgent:
                 model.eval()
                 model.to("cpu")
 
-                id2label = getattr(model.config, "id2label", {}) or {}
+                upstream_id2label = getattr(model.config, "id2label", {}) or {}
+                id2label = entry.get("id2label_override") or upstream_id2label
                 manip_idx, auth_idx = self._resolve_label_indices(id2label, entry)
                 if manip_idx is None:
                     raise RuntimeError(
@@ -115,6 +116,8 @@ class ImageAnalysisAgent:
                     "model": model,
                     "processor": processor,
                     "id2label": id2label,
+                    "upstream_id2label": upstream_id2label,
+                    "id2label_override_applied": bool(entry.get("id2label_override")),
                     "manipulation_idx": manip_idx,
                     "authentic_idx": auth_idx,
                     "entry": entry,

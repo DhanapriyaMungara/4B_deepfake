@@ -164,11 +164,31 @@ class EvidenceReportAgent:
 
             if aud_res.get("status") == "completed":
                 primary_score = float(aud_res["raw_manipulation_score"])
-                assessment_category, assessment_rationale = _category_from_score(
-                    primary_score, quality_tier
-                )
+                speech_suitable = quality_result.get("speech_suitable", True)
+                if not speech_suitable:
+                    assessment_category = "Inconclusive"
+                    reasons_joined = " ".join(quality_result.get("speech_suitability_reasons", []))
+                    assessment_rationale = (
+                        "Audio did not pass speech-suitability checks, so the anti-spoofing "
+                        "model score is NOT treated as evidence of voice cloning or authenticity. "
+                        + reasons_joined
+                    ).strip()
+                    evidence_items.append({
+                        "source_agent": "media_quality_agent",
+                        "severity": "warning",
+                        "category": "non_speech_or_unsuitable",
+                        "message": (
+                            f"Raw out-of-distribution uncalibrated model score was {primary_score:.2f} "
+                            "(label: " + str(aud_res.get("predicted_label")) + "), withheld from "
+                            "classification because the clip does not resemble suitable human speech."
+                        ),
+                    })
+                else:
+                    assessment_category, assessment_rationale = _category_from_score(
+                        primary_score, quality_tier
+                    )
                 ws = aud_res.get("window_stats", {})
-                if ws.get("score_spread", 0) >= 0.40:
+                if speech_suitable and ws.get("score_spread", 0) >= 0.40:
                     contradictions.append(
                         f"Large score variation across audio windows "
                         f"(min {ws['min_score']:.2f}, max {ws['max_score']:.2f}). "
@@ -183,11 +203,16 @@ class EvidenceReportAgent:
 
                 evidence_items.append({
                     "source_agent": "audio_analysis_agent",
-                    "severity": "indicator" if primary_score >= MANIPULATION_HIGH_THRESHOLD else "info",
+                    "severity": (
+                        "indicator"
+                        if (speech_suitable and primary_score >= MANIPULATION_HIGH_THRESHOLD)
+                        else "info"
+                    ),
                     "category": "audio_antispoof_score",
                     "message": (
                         f"Mean uncalibrated spoof score across {ws.get('windows_analyzed', 1)} window(s): "
                         f"{primary_score:.2f} (predicted: {aud_res.get('predicted_label')})."
+                        + (" [Informational only — failed speech-suitability gate]" if not speech_suitable else "")
                     ),
                 })
                 evidence_items.append({
@@ -246,8 +271,22 @@ class EvidenceReportAgent:
                 assessment_rationale = "Neither visual frame model nor audio anti-spoofing model was available."
             else:
                 v_cat, _ = _category_from_score(v_score, quality_tier) if visual_ok else (None, "")
-                a_quality_tier = (vid_res.get("audio_quality") or {}).get("quality_tier", "moderate")
-                a_cat, _ = _category_from_score(a_score, a_quality_tier) if audio_ok else (None, "")
+                a_quality = vid_res.get("audio_quality") or {}
+                a_quality_tier = a_quality.get("quality_tier", "moderate")
+                a_speech_suitable = a_quality.get("speech_suitable", True)
+                if audio_ok and not a_speech_suitable:
+                    a_cat = "Inconclusive"
+                    evidence_items.append({
+                        "source_agent": "media_quality_agent",
+                        "severity": "warning",
+                        "category": "video_audio_non_speech",
+                        "message": (
+                            f"Extracted audio track did not pass speech-suitability checks "
+                            f"(raw score {a_score:.2f} withheld from voice-cloning verdict)."
+                        ),
+                    })
+                else:
+                    a_cat, _ = _category_from_score(a_score, a_quality_tier) if audio_ok else (None, "")
 
                 if v_cat == "Potentially manipulated" or a_cat == "Potentially manipulated":
                     assessment_category = "Potentially manipulated"
@@ -297,9 +336,20 @@ class EvidenceReportAgent:
                 if audio_ok:
                     evidence_items.append({
                         "source_agent": "audio_analysis_agent",
-                        "severity": "indicator" if (a_score or 0) >= MANIPULATION_HIGH_THRESHOLD else "info",
+                        "severity": (
+                            "indicator"
+                            if (a_speech_suitable and (a_score or 0) >= MANIPULATION_HIGH_THRESHOLD)
+                            else "info"
+                        ),
                         "category": "video_audio_score",
-                        "message": f"Extracted audio track mean uncalibrated spoof score: {a_score:.2f}.",
+                        "message": (
+                            f"Extracted audio track mean uncalibrated spoof score: {a_score:.2f}."
+                            + (
+                                " [Informational only — failed speech-suitability gate]"
+                                if not a_speech_suitable
+                                else ""
+                            )
+                        ),
                     })
                 elif audio and audio.get("status") == "unavailable":
                     evidence_items.append({

@@ -66,8 +66,17 @@ MODEL_REGISTRY = {
         "files_needed": ["config.json", "preprocessor_config.json", "model.safetensors"],
         "manipulation_labels": {"deepfake", "fake", "manipulated", "spoof", "synthetic", "ai", "artificial"},
         "authentic_labels": {"realism", "real", "authentic", "human", "bonafide"},
+        # CRITICAL VERIFIED OVERRIDE (2026-12-22):
+        # Upstream config.json declares {0: 'Realism', 1: 'Deepfake'},
+        # but empirical validation across two independent labelled datasets
+        # (Hemg/deepfake-and-real-images + UniDataPro real portraits, n=17)
+        # proved raw logits are inverted: ROC-AUC jumped from 0.0278 -> 0.9394
+        # (and accuracy on n=12 Hemg jumped from 0.083 -> 0.917) with {0: 'Deepfake', 1: 'Realism'}.
+        "id2label_override": {0: "Deepfake", 1: "Realism"},
         "limitations": (
             "Trained primarily on real vs deepfake portrait/image benchmarks. "
+            "Empirical audit found upstream config.json swaps indices 0 and 1; "
+            "SecureX applies a verified override (0=Deepfake, 1=Realism). "
             "Not guaranteed to catch all unseen modern diffusion generators or "
             "subtle partial face-swap edits. Heavy compression/resizing can degrade accuracy. "
             "Outputs are uncalibrated softmax scores, not statistically calibrated probabilities."
