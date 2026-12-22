@@ -211,7 +211,7 @@ UPI_PATTERN = re.compile(
     r"icici|"
     r"sbi"
     r")"
-    r"(?![A-Za-z0-9._-])"
+    r"(?![A-Za-z0-9_-])"
 )
 
 
@@ -318,11 +318,13 @@ def sanitize_content(content: str) -> dict:
         return {
             "sanitized_content": "",
             "sensitive_data_detected": False,
-            "detected_types": []
+            "detected_types": [],
+            "detection_count": 0
         }
 
     sanitized = content
     detected_types = []
+    total_redactions = 0
 
     # =====================================================
     # 1. URL SECRETS
@@ -393,7 +395,27 @@ def sanitize_content(content: str) -> dict:
 
 
     # =====================================================
-    # 5. AADHAAR FORMATTED
+    # 5. PAYMENT CARD (MUST RUN BEFORE AADHAAR!)
+    # =====================================================
+    # Running 13-19 digit card detection before 12-digit
+    # Aadhaar detection prevents "4111 1111 1111 1111" from
+    # being partially redacted as "[AADHAAR REDACTED] 1111".
+    # =====================================================
+
+    sanitized, found = _replace_pattern(
+        sanitized,
+        CARD_PATTERN,
+        "[CARD REDACTED]"
+    )
+
+    if found:
+        detected_types.append(
+            "card"
+        )
+
+
+    # =====================================================
+    # 6. AADHAAR FORMATTED
     # =====================================================
 
     sanitized, found = _replace_pattern(
@@ -409,10 +431,10 @@ def sanitize_content(content: str) -> dict:
 
 
     # =====================================================
-    # 6. AADHAAR COMPACT
+    # 7. AADHAAR COMPACT
     # =====================================================
     #
-    # This runs after formatted Aadhaar.
+    # This runs after card and formatted Aadhaar.
     #
     # =====================================================
 
@@ -429,7 +451,7 @@ def sanitize_content(content: str) -> dict:
 
 
     # =====================================================
-    # 7. PAN
+    # 8. PAN
     # =====================================================
 
     sanitized, found = _replace_pattern(
@@ -441,22 +463,6 @@ def sanitize_content(content: str) -> dict:
     if found:
         detected_types.append(
             "pan"
-        )
-
-
-    # =====================================================
-    # 8. PAYMENT CARD
-    # =====================================================
-
-    sanitized, found = _replace_pattern(
-        sanitized,
-        CARD_PATTERN,
-        "[CARD REDACTED]"
-    )
-
-    if found:
-        detected_types.append(
-            "card"
         )
 
 
@@ -552,5 +558,6 @@ def sanitize_content(content: str) -> dict:
         "sensitive_data_detected": bool(
             detected_types
         ),
-        "detected_types": detected_types
+        "detected_types": detected_types,
+        "detection_count": len(detected_types)
     }

@@ -367,6 +367,22 @@
 
                 <button
                     class="menu-item"
+                    data-page="media"
+                >
+
+                    <span>
+                        ◈
+                    </span>
+
+                    <span>
+                        Media Authenticity
+                    </span>
+
+                </button>
+
+
+                <button
+                    class="menu-item"
                     data-page="history"
                 >
 
@@ -580,6 +596,73 @@
                     >
 
                         Start Risk Analysis
+
+                        <span>
+                            →
+                        </span>
+
+                    </button>
+
+                </article>
+
+
+
+                <!-- =========================================
+                     MEDIA AUTHENTICITY (PS-CYBER-02)
+                ========================================== -->
+
+                <article
+                    class="dashboard-card media-home-card"
+                >
+
+                    <div class="card-top">
+
+                        <div class="card-icon media-icon">
+                            ◈
+                        </div>
+
+                        <span class="card-label">
+                            PS-CYBER-02 • LOCAL AI
+                        </span>
+
+                    </div>
+
+
+                    <h2>
+                        Media Authenticity
+                    </h2>
+
+
+                    <p>
+                        Verify images, audio recordings, and videos locally
+                        with real pretrained deepfake detectors and
+                        agentic evidence reporting.
+                    </p>
+
+
+                    <div class="analysis-types">
+
+                        <span>
+                            Image
+                        </span>
+
+                        <span>
+                            Audio
+                        </span>
+
+                        <span>
+                            Video (Frame-Based)
+                        </span>
+
+                    </div>
+
+
+                    <button
+                        class="primary-button"
+                        data-page-target="media"
+                    >
+
+                        Verify Media Authenticity
 
                         <span>
                             →
@@ -1081,6 +1164,226 @@
 
 
         <!-- =================================================
+             MEDIA AUTHENTICITY PAGE (PS-CYBER-02)
+        ================================================== -->
+
+        <section
+            id="mediaPage"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <div>
+
+                    <span class="eyebrow">
+                        PS-CYBER-02 • AGENTIC AI VERIFICATION
+                    </span>
+
+
+                    <h1>
+                        Media Authenticity
+                    </h1>
+
+
+                    <p>
+                        Analyze images, audio recordings, and videos locally using
+                        pretrained deepfake detectors with quality-aware evidence reporting.
+                    </p>
+
+                </div>
+
+                <button
+                    id="refreshModelStatusBtn"
+                    class="small-button"
+                    type="button"
+                >
+                    ↻ Check Model Status
+                </button>
+
+            </div>
+
+
+            <!-- REAL-TIME MODEL STATUS BAR -->
+
+            <div id="mediaModelStatusBar" class="model-status-bar">
+                <span class="status-chip loading">Checking local AI model availability...</span>
+            </div>
+
+
+            <div class="risk-layout">
+
+                <!-- UPLOAD & CONTROLS PANEL -->
+
+                <div class="analysis-panel">
+
+                    <div class="panel-heading">
+
+                        <h2>
+                            Select Media to Verify
+                        </h2>
+
+                        <p>
+                            Processed locally on CPU. Temporary uploads are deleted immediately after inference.
+                        </p>
+
+                    </div>
+
+
+                    <div class="media-type-tabs" role="tablist">
+
+                        <button
+                            type="button"
+                            class="media-tab active"
+                            data-media-type="image"
+                        >
+                            🖼 Image
+                        </button>
+
+                        <button
+                            type="button"
+                            class="media-tab"
+                            data-media-type="audio"
+                        >
+                            🎙 Audio
+                        </button>
+
+                        <button
+                            type="button"
+                            class="media-tab"
+                            data-media-type="video"
+                        >
+                            🎬 Video
+                        </button>
+
+                    </div>
+
+
+                    <div class="media-upload-box" id="mediaDropZone">
+
+                        <div class="upload-icon">↑</div>
+
+                        <h3 id="mediaUploadTitle">Upload Image (JPG, JPEG, PNG)</h3>
+
+                        <p id="mediaUploadHint">Max 15 MB • Magic-byte validated • Local CPU inference</p>
+
+                        <input
+                            type="file"
+                            id="mediaFileInput"
+                            accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                        >
+
+                        <div id="mediaFileMeta" class="media-file-meta hidden"></div>
+
+                        <div id="mediaPreviewContainer" class="media-preview-container hidden"></div>
+
+                    </div>
+
+
+                    <label class="consent-row">
+                        <input type="checkbox" id="mediaConsentCheckbox" checked>
+                        <span>
+                            I consent to temporary local processing of this file by SecureX.
+                            Raw media is deleted after analysis and never published to community awareness.
+                        </span>
+                    </label>
+
+
+                    <div id="mediaProgressBox" class="media-progress hidden">
+                        <div class="media-progress-bar">
+                            <div id="mediaProgressFill" class="media-progress-fill"></div>
+                        </div>
+                        <small id="mediaProgressText">Preparing upload...</small>
+                    </div>
+
+
+                    <button
+                        id="analyzeMediaButton"
+                        type="button"
+                        class="primary-button analyze-button"
+                    >
+                        ◈ Verify Media Authenticity
+                    </button>
+
+
+                    <div class="media-disclaimer-box">
+                        <strong>Honesty &amp; Scope Notice:</strong>
+                        <ul>
+                            <li>Audio anti-spoofing detects synthetic speech artifacts only — it does <strong>not</strong> verify speaker identity.</li>
+                            <li>Video analysis is <strong>frame-based</strong> plus extracted audio track — not full temporal modeling.</li>
+                            <li>Screenshot OCR threat extraction remains disabled until properly implemented.</li>
+                            <li>Scores are <strong>uncalibrated softmax outputs</strong>, not statistically validated probabilities.</li>
+                        </ul>
+                    </div>
+
+                </div>
+
+
+                <!-- RESULT PANEL -->
+
+                <div
+                    id="mediaAnalysisResult"
+                    class="result-panel"
+                >
+
+                    <div class="empty-result">
+
+                        <div class="result-icon">
+                            ◈
+                        </div>
+
+                        <h2>
+                            Ready for Media Verification
+                        </h2>
+
+                        <p>
+                            Upload an image, audio recording, or video to run
+                            quality assessment, provenance check, and pretrained AI inference.
+                        </p>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <!-- SERVER-BACKED MEDIA HISTORY -->
+
+            <div class="history-container media-history-container">
+
+                <div class="history-header">
+
+                    <div>
+                        <h2>Media Verification History</h2>
+                        <small class="muted-note">Stored securely in PostgreSQL (metadata only — raw files deleted).</small>
+                    </div>
+
+                    <button
+                        id="refreshMediaHistoryBtn"
+                        type="button"
+                        class="small-button"
+                    >
+                        ↻ Refresh
+                    </button>
+
+                </div>
+
+                <div id="mediaHistoryList">
+                    <div class="empty-history">
+                        <div>◈</div>
+                        <h3>No media analyses yet</h3>
+                        <p>Your completed media verification records will appear here.</p>
+                    </div>
+                </div>
+
+            </div>
+
+        </section>
+
+
+
+        <!-- =================================================
              HISTORY PAGE
         ================================================== -->
 
@@ -1462,6 +1765,7 @@
 
 
     <script src="script.js"></script>
+    <script src="media.js"></script>
 
 </body>
 </html>

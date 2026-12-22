@@ -1970,37 +1970,41 @@ def analyze_message(
     # -----------------------------------------------------
 
     if (
-    social_hits
-    and financial_hits
-    and urgent_hits
+        social_hits
+        and financial_hits
+        and urgent_hits
     ):
         score = max(
-        score,
-        80
-     )
-    combination_strength += 10
+            score,
+            80
+        )
+        combination_strength += 10
 
     # Fake-friend + money + urgency/secrecy
     if (
-    social_hits
-    and urgent_hits
-    and re.search(
-        r"\b(?:friend|relative|family|childhood\s+friend|"
-        r"old\s+friend|close\s+friend)\b",
-        text,
-        re.IGNORECASE
-    )
-    and re.search(
-        r"\b(?:money|rupees|rs\.?|₹)\b",
-        text,
-        re.IGNORECASE
-    )
-):
+        social_hits
+        and urgent_hits
+        and re.search(
+            r"\b(?:friend|relative|family|childhood\s+friend|"
+            r"old\s+friend|close\s+friend)\b",
+            text,
+            re.IGNORECASE
+        )
+        and re.search(
+            r"\b(?:money|rupees|rs\.?|₹)\b",
+            text,
+            re.IGNORECASE
+        )
+    ):
         score = max(
-        score,
-        75
-    )
-    combination_strength += 8
+            score,
+            75
+        )
+        combination_strength += 8
+
+    # Clamp detector score to SecureX 0-100 scale.
+    score = max(0, min(int(score), 100))
+
     # =====================================================
     # RISK LEVEL
     # =====================================================

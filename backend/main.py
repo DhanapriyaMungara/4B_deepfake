@@ -2,12 +2,14 @@
 # SECUREX FASTAPI APPLICATION
 # =========================================================
 
+import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import test_database_connection
 from auth_routes import router as auth_router
 from analysis_routes import router as analysis_router
+from media_routes import router as media_router
 
 
 # =========================================================
@@ -16,8 +18,8 @@ from analysis_routes import router as analysis_router
 
 app = FastAPI(
     title="SecureX API",
-    description="Privacy-first cybersecurity threat detection platform",
-    version="1.0.0"
+    description="Privacy-first cybersecurity and multimodal deepfake authenticity verification platform (PS-CYBER-02)",
+    version="2.0.0"
 )
 
 
@@ -25,13 +27,20 @@ app = FastAPI(
 # CORS CONFIGURATION
 # =========================================================
 
+_cors_env = os.getenv("SECUREX_CORS_ORIGINS", "")
+_allowed_origins = (
+    [o.strip() for o in _cors_env.split(",") if o.strip()]
+    if _cors_env.strip()
+    else [
+        "http://127.0.0.1:5500",
+        "http://localhost:5500",
+    ]
+)
+
 app.add_middleware(
     CORSMiddleware,
 
-    allow_origins=[
-        "http://127.0.0.1:5500",
-        "http://localhost:5500",
-    ],
+    allow_origins=_allowed_origins,
 
     allow_credentials=True,
 
@@ -53,6 +62,13 @@ app.include_router(auth_router)
 # =========================================================
 
 app.include_router(analysis_router)
+
+
+# =========================================================
+# MEDIA AUTHENTICITY ROUTES (PS-CYBER-02)
+# =========================================================
+
+app.include_router(media_router)
 
 
 # =========================================================
