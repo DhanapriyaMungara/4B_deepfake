@@ -23,6 +23,8 @@ Updated `backend/media_engine/evidence_agent.py`, `backend/media_routes.py`, `ba
   - **Audio**: displays synthetic-speech findings and explicit **Speaker Identity Notice** (cannot verify who is speaking).
   - **Video**: displays **Visual Analysis (Sampled Frames Only)** and **Audio Analysis (Extracted Track)** in separate cards (never averaged together) plus explicit **Video Check Disclosure**.
 - **Expandable "Technical Details" `<details>` section** (collapsed by default): holds raw softmax scores, model ID/version, SHA-256 hash, sampled frame table, audio segment table, genuine PyTorch gradient saliency overlay, quality/acoustic metrics, structured evidence log, and executed orchestration agents.
+- **Before/After — OpenCV 5.1.0 Face Detection Fix (`quality_agent.py` + `setup_models.py`)**: Installed `opencv-python-headless==5.1.0.95` removed `cv2.CascadeClassifier` and Haar XML files, silently returning `0` faces. Adding official OpenCV Zoo YuNet ONNX (`face_detection_yunet_2023mar.onnx`, 227 KB, MIT) via `cv2.FaceDetectorYN` restored face detection from **`0/48` → `187/188` video frames (99.5%)** and **`50/50` portrait images**.
+- **Before/After — Face-Crop Override Safeguard (`evidence_agent.py`)**: Measuring `prithivMLmods/Deep-Fake-Detector-v2-Model` on tight YuNet face crops (`pad=0.25`) proved the checkpoint spikes false positives on real faces (**`images/test` FPR `0.040 → 0.280`, AUC `0.9696 → 0.8704`**; **Celeb-DF v2 real video FPR `0.000 → 0.833`, AUC `0.8611 → 0.2500`**). Removing the `face_crop` override rule (keeping face crop informational only) raised `images/test` selective coverage **`0.86 → 0.98`** (`inc_real: 6/25 → 0/25`, `decided_acc: 0.9070 → 0.9184`).
 - **Rounding consistency fix**: replaced Python banker's rounding with half-up rounding (`math.floor(score * 100 + 0.5)`) so `0.585` displays consistently as `59%` across both backend summaries, PDF reports, and JavaScript cards.
 
 ---
@@ -31,7 +33,7 @@ Updated `backend/media_engine/evidence_agent.py`, `backend/media_routes.py`, `ba
 
 | Test Suite / Command | Collected / Cases | Passed | Failed | Skipped | Status | Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
-| `..\venv\Scripts\pytest.exe test_securex_suite.py -v --tb=short` | 11 | 11 | 0 | 0 | **PASS** | 15.86s; 1 deprecation warning (`anyio` plugin). Includes plain-English fields, `score_type="uncalibrated_model_score"`, `reliable_confidence_available=False`, `model_unavailable -> Inconclusive`, pure-sine non-speech gate, magic-byte upload security, PDF export, and cross-user ownership isolation (`404`). |
+| `..\venv\Scripts\pytest.exe test_securex_suite.py -v --tb=short` | 11 | 11 | 0 | 0 | **PASS** | 18.64s (re-run after YuNet + `evidence_agent.py` edits); 1 deprecation warning (`anyio` plugin). Includes plain-English fields, `score_type="uncalibrated_model_score"`, `reliable_confidence_available=False`, `model_unavailable -> Inconclusive`, pure-sine non-speech gate, magic-byte upload security, PDF export, and cross-user ownership isolation (`404`). |
 | `..\venv\Scripts\python.exe test_privacy.py` *(unchanged since prior verified run)* | 6 | 6 | 0 | 0 | **PASS** | Email/phone, OTP, UPI trailing-dot fix, card-before-Aadhaar fix, multi-PII. |
 | `..\venv\Scripts\python.exe test_awareness.py` *(unchanged since prior verified run)* | 5 | 5 | 0 | 0 | **PASS** | Channel aggregation rules verified; non-critical events ignored. |
 | `..\venv\Scripts\python.exe test_detector.py` *(unchanged since prior verified run)* | 10 | 7 | 3 | 0 | **PARTIAL (7/10)** | Legacy rule-weight expectation mismatches preserved intentionally (*Account verification*, *Crypto scam*, *Friend money request*). Scores clamped 0–100. |
@@ -46,6 +48,8 @@ Updated `backend/media_engine/evidence_agent.py`, `backend/media_routes.py`, `ba
 | :--- | :--- | :--- | :--- |
 | **Upstream image `config.json` label swap** (`prithivMLmods/Deep-Fake-Detector-v2-Model`) | `Hemg n=12`: Acc `0.083`, ROC-AUC `0.0278`, FPR `1.000` | Verified `id2label_override = {0: 'Deepfake', 1: 'Realism'}` → Held-out `Hemg test n=50`: Acc **`0.920`**, ROC-AUC **`0.9696`**, FPR **`0.040`** | Eliminated completely inverted Real/Fake predictions. |
 | **Non-speech audio misclassified as voice cloning** | 3s sine tone raw score `1.0` → reported as fake | Acoustic speech-suitability gate (`quality_agent.py`) → **`Inconclusive – unable to determine reliably.`** | Prevents falsely alarming users on tones, noise, silence, or very short clips. |
+| **OpenCV 5.1.0 silent zero-face bug** (`quality_agent.py`) | `cv2.CascadeClassifier` & Haar XML missing in OpenCV `5.1.0.95` → `0` faces detected across 16 MP4s | YuNet ONNX (`cv2.FaceDetectorYN`, 227 KB, MIT) → **`187/188` video frames (99.5%)** & **`50/50` portraits** | Restored genuine face counting and face-crop inspection across images and videos. |
+| **Tight face-crop verdict override hurt real faces** (`evidence_agent.py`) | With YuNet active on `images/test n=50`, old rule downgraded **`6/25` real portraits** to `Inconclusive` (`cov=0.86, dec_acc=0.9070`) | Kept `face_crop` strictly informational → **`0/25` real downgraded**, `cov=0.98`, `dec_acc=0.9184` | Prevented a +24 pp false-positive / false-downgrade regression from full-image ViT crop shift. |
 | **Uncalibrated score & rounding clarity** | Technical jargon shown directly; `round(0.585*100)` showed `58%` in card vs `59%` in header | Plain-English 3-part report, uncalibrated-score disclosure, expandable Technical Details, half-up rounding (`59%` everywhere) | Ordinary users clearly see what is known, what is uncertain, and what to do next. |
 
 ---
@@ -66,10 +70,14 @@ Splits were strictly disjoint (no overlap between validation and test; audio spl
   - `val`: coverage `0.92`, decided accuracy **`0.9565`** (`4` abstained).
   - `test`: coverage `0.98`, decided accuracy **`0.9184`** (`1` abstained).
   - `external_aigen`: coverage `0.56`, decided accuracy `0.8571` (`22` abstained — **caught 22/25 out-of-domain AI artworks as uncertain instead of confidently calling them Real!**).
-- **Why `external_aigen` had `AUC=0.9856` but `recall=0.000` at 0.50**:
-  - `RealArt` (`n=25`) scores: min `0.0861`, median `0.1649`, max `0.3688`, mean `0.1730`.
-  - `AiArtData` (`n=25`) scores: min `0.2375`, median `0.4141`, max `0.4758`, mean `0.4001`.
-  - This proves strong **domain score shift** on non-portrait AI artwork: the model separates them well by rank, yet shifts all scores below `0.50`. Therefore SecureX **must** disclose portrait scope and keep the score uncalibrated.
+- **CRITICAL Dataset-Confound Finding in `external_aigen` (`n=50`)**:
+  - `RealArt` (`realart_152310..`): **ALL 25/25** are **`256×256` face portraits** (YuNet detected faces in **`25/25`**).
+  - `AiArtData` (`aigen_*`): **23/25** are **`32×32` tiny images** (plus one `800×800` DALL-E 2 image and one `880×440` side-by-side image); YuNet detected faces in only **`2/25`**.
+  - This proves `external_aigen` was **NOT** a valid same-domain AI-art benchmark — it confounded **resolution (`256×256` vs `32×32`)** and **content (faces vs non-faces)**. Portrait deepfake detection and general AI-generated artwork detection MUST be evaluated on separate, content-matched datasets.
+- **Image Detection — Full Image vs Tight YuNet Face Crop (`test n=50`, all `256×256` portraits)**:
+  - Full image: `acc=0.9200, prec=0.9565, rec=0.8800, f1=0.9167, FPR=0.0400, FNR=0.1200, ROC-AUC=0.9696` (real median `0.1567`, p75 `0.1905`).
+  - Tight face crop (`pad=0.25`): `acc=0.8000, prec=0.7586, rec=0.8800, f1=0.8148, FPR=0.2800, FNR=0.1200, ROC-AUC=0.8704` (real median `0.3572`, p75 `0.6588`).
+  - Tight cropping degrades this full-image ViT checkpoint and raises FPR on real portraits by **+24 pp**.
 - **Image Robustness on held-out `test` split (`n=50`)**:
   - `original`: acc `0.92`, prec `0.9565`, rec `0.88`, F1 `0.9167`, FPR `0.04`, FNR `0.12`, AUC `0.9696`
   - `jpeg_q40`: acc `0.92`, prec `0.9565`, rec `0.88`, F1 `0.9167`, FPR `0.04`, FNR `0.12`, AUC `0.9632`
@@ -90,7 +98,13 @@ Splits were strictly disjoint (no overlap between validation and test; audio spl
   - `low_volume`: acc `0.675`, rec `0.80`, FPR `0.45`, AUC `0.6438`, EER `0.325`
   - `gaussian_noise_20db`: acc `0.475`, prec `0.00`, rec `0.00`, F1 `0.00`, FPR `0.05`, FNR `1.00`, AUC `0.375`, EER `0.625` *(complete recall collapse under noise)*
   - `resampled_8khz`: acc `0.475`, prec `0.4857`, rec `0.85`, F1 `0.6182`, FPR `0.90`, FNR `0.15`, AUC `0.4762`, EER `0.475` *(severe false-positive spike on telephone-band real speech)*
-- **Critical honesty finding**: On the external `UniDataPro` UK voice dataset (`n=12`), the checkpoint completely inverted/failed (`AUC=0.000`, `recall=0.000`, `ECE=0.7009`). This model **cannot** be treated as universally reliable across unseen accents, codecs, or voice-cloning pipelines.
+- **Critical Root-Cause Analysis (`UniDataPro` UK `AUC=0.000` + `garystafford` speaker-disjoint `AUC=0.6438`)**:
+  - Upstream dataset labels verified directly from both repo READMEs (`UniDataPro`: `original.*`=human, `synthetic_1.mp3`=AI; `garystafford`: `0=real, 1=fake`).
+  - **Codec confound ruled out**: re-encoding 5 `original.m4a` clips to 128k `.mp3` changed scores by only `-0.0004` to `+0.0666`.
+  - **Loudness/RMS confound ruled out**: `Wav2Vec2FeatureExtractor` sets `do_normalize: true`; RMS-normalizing quiet `synthetic_1.mp3` clips (`0.0068–0.0105` vs real `0.0322–0.0643`) gave identical scores to 4 decimals.
+  - **Sample-rate confound discovered inside `garystafford`**: all real clips (`yt_*`) are `44100 Hz` while all fake clips are `16000 Hz`.
+  - **True root cause**: **model generalization failure and saturated/bimodal scoring** (`0.000` or `1.000`). On `UniDataPro`, 6/6 unseen UK synthetic voices scored `0.0000` while real UK female speakers scored `0.1256–0.7760`. On `garystafford`, recall varied widely by generator (`po/sp`: 100%, `el`: 50–75%, `hg/hu/lv`: 67%) and real speakers caused high FPs (`yt_0012`: 3/4 FP).
+  - This checkpoint **cannot** be fixed by preprocessing tweaks and **cannot** be treated as universally reliable across unseen accents, codecs, or noise.
 
 ### 4c. Video Frame-Based Evaluation (`n=16`: 6 Celeb-DF v2 real, 6 Celeb-DF v2 fake, 4 UniDataPro fake)
 
@@ -103,7 +117,18 @@ Splits were strictly disjoint (no overlap between validation and test; audio spl
 - **Real Celeb-DF v2 (`n=6`, no audio)**: mean visual scores ranged `0.1152–0.1800`.
 - **Fake Celeb-DF v2 (`n=6`, no audio)**: mean visual scores ranged `0.1765–0.1840` (**all 6 missed** at threshold 0.50).
 - **Fake UniDataPro (`n=4`, audio present)**: all 4 failed speech-suitability on their audio tracks (`audio_suitable=False`, so audio scores were safely withheld). Visual means: `1.mp4=0.101`, `2.mp4=0.3825`, `3.mp4=0.1911`, `4.mp4=0.585` (`4/10` frames > `0.65`, `max=0.8702`).
-- **Haar Cascade finding**: OpenCV's frontal Haar Cascade detected `0` usable face crops on all 16 tested MP4s (`face_crop_mean=None`), explaining why subtle face-swap blending boundaries were missed.
+- **YuNet Root-Cause Investigation — Code Bug Fixed vs Model Limitation Exposed**:
+  - **Code bug (FIXED)**: `opencv-python-headless==5.1.0.95` removed `cv2.CascadeClassifier` and ships zero Haar XML files, so `MediaQualityAgent.detect_faces()` silently returned `[]` on 100% of images and videos (`0/48` frames). Adding YuNet ONNX (`cv2.FaceDetectorYN`, 227 KB, MIT) raised face detection to **`187/188` sampled frames (99.5%)** across all 16 MP4s.
+  - **Model limitation (NOT fixed by face cropping!)**: Comparing full-frame vs YuNet face-crop scores (`pad=0.25`) proved `prithivMLmods/Deep-Fake-Detector-v2-Model` **fails on Celeb-DF v2 face swaps even with accurate face crops**:
+
+| Subset & Input | `n` (Real/Fake) | Threshold | Accuracy | Precision | Recall | F1 | FPR | FNR | ROC-AUC | CM (TN/FP/FN/TP) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| Celeb-DF v2 — Full-frame `mean_vis` | 12 (6/6) | 0.50 | 0.5000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 1.0000 | 0.8611 | 6 / 0 / 6 / 0 |
+| Celeb-DF v2 — YuNet `face_crop_mean` | 12 (6/6) | 0.50 | 0.4167 | 0.4444 | 0.6667 | 0.5333 | 0.8333 | 0.3333 | 0.2500 | 1 / 5 / 2 / 4 |
+| All 16 videos — Full-frame `mean_vis` | 16 (6/10) | 0.50 | 0.4375 | 1.0000 | 0.1000 | 0.1818 | 0.0000 | 0.9000 | 0.8167 | 6 / 0 / 9 / 1 |
+| All 16 videos — YuNet `face_crop_mean` | 16 (6/10) | 0.50 | 0.4375 | 0.5455 | 0.6000 | 0.5714 | 0.8333 | 0.4000 | 0.3333 | 1 / 5 / 4 / 6 |
+
+  - Tight face cropping raised **real-video FPR from `0.000 → 0.833` (5/6 real videos falsely flagged)** and collapsed Celeb-DF v2 **ROC-AUC from `0.8611 → 0.2500`**. Therefore `face_crop_mean_score` remains strictly informational, and **reliable video face-swap detection requires a dedicated face-swap / temporal video detector model** (not a full-image ViT).
 
 ---
 
@@ -140,6 +165,6 @@ From live `uvicorn` worker (`PID 7508`, `16,028 MB` total RAM):
 
 | Status | Features |
 | :--- | :--- |
-| **Implemented & Tested** | FastAPI + PostgreSQL 18 (additive migration preserving existing rows); bcrypt/JWT auth & multi-user record ownership isolation; Privacy Gate; URL/message/email analysis (clamped 0–100 + local `.joblib`); anonymous Community Awareness; magic-byte/size/UUID upload security & temp-file deletion; sequential Agentic Orchestrator; Plain-English 3-part report + expandable Technical Details; ReportLab PDF export; Image ViT (with verified label override + real gradient saliency); Audio Wav2Vec2 (with non-speech/quality suitability gate); Frame-based Video + bundled FFmpeg audio extraction. |
-| **Evaluated on Disjoint Val/Test/External Splits (Small-to-Moderate Subsets)** | Image portraits (`test n=50`: `acc=0.920, auc=0.970`); Image out-of-domain AI art (`external n=50`: `auc=0.986, rec=0.000` at 0.50 due to score shift); Audio CC-BY-4.0 (`test n=40`: `acc=0.675, auc=0.644`; collapses under 20 dB noise & 8 kHz); Audio external (`UniDataPro n=12`: `acc=0.333, auc=0.000`); Video frame-based (`n=16`: misses all 6 Celeb-DF v2 face-swaps). |
-| **Not Supported / Deferred** | Statistical probability calibration (high ECE across domains); dedicated face-swap/temporal 3D video detector & neural lip-sync model; stronger modern face detector (MTCNN/RetinaFace) to replace Haar Cascade; `c2pa-python` cryptographic verification; Google Cloud Vision web search; Screenshot OCR. |
+| **Implemented & Tested** | FastAPI + PostgreSQL 18 (additive migration preserving existing rows); bcrypt/JWT auth & multi-user record ownership isolation; Privacy Gate; URL/message/email analysis (clamped 0–100 + local `.joblib`); anonymous Community Awareness; magic-byte/size/UUID upload security & temp-file deletion; sequential Agentic Orchestrator; Plain-English 3-part report + expandable Technical Details; ReportLab PDF export; YuNet ONNX face detector (`cv2.FaceDetectorYN`, OpenCV 5.1.0 compatible, 227 KB MIT, reproducible via `setup_models.py`); Image ViT (with verified label override, informational-only face crop, real gradient saliency); Audio Wav2Vec2 (with non-speech/quality suitability gate); Frame-based Video + bundled FFmpeg audio extraction. |
+| **Evaluated on Disjoint Val/Test/External Splits (Small-to-Moderate Subsets)** | Image portraits (`test n=50`: full `acc=0.920, auc=0.970, fpr=0.040`; tight face crop `acc=0.800, auc=0.870, fpr=0.280`); Image `external_aigen` (`n=50`: **confounded** — 25/25 real `256×256` portraits vs 23/25 fake `32×32` non-face images); Audio CC-BY-4.0 (`test n=40`: `acc=0.675, auc=0.644`; collapses under 20 dB noise & 8 kHz; `44.1k` vs `16k` source confound); Audio external (`UniDataPro n=12`: `acc=0.333, auc=0.000`; codec & RMS confounds ruled out); Video frame-based (`n=16`: YuNet detects `187/188` frames, but ViT full-frame misses all 6 Celeb-DF v2 face-swaps and face-crop FPR spikes to `0.833`). |
+| **Not Supported / Deferred** | Statistical probability calibration (high ECE across domains); dedicated face-swap/temporal 3D video detector & neural lip-sync model; dedicated general AI-generated artwork detector (`Organika/sdxl-detector` optional, unbenchmarked) & clean content-matched datasets; stronger multi-accent/noise-robust audio anti-spoofing model; `c2pa-python` cryptographic verification; Google Cloud Vision web search; Screenshot OCR. |

@@ -23,32 +23,93 @@ class MediaQualityAgent:
 
     def __init__(self):
         self._face_cascade = None
+        self._yunet_detector = None
+        self._yunet_input_size = None
+        self._face_backend = "unavailable"
+
+    def _get_yunet_detector(self):
+        """
+        Load OpenCV 5.x-compatible YuNet ONNX face detector (~227 KB, MIT).
+        OpenCV 5.1.0 removed cv2.CascadeClassifier and Haar XML files.
+        """
+        if self._yunet_detector is not None:
+            return self._yunet_detector
+        try:
+            import cv2
+            from .config import MODELS_CACHE_DIR
+
+            if not hasattr(cv2, "FaceDetectorYN"):
+                return None
+            model_path = MODELS_CACHE_DIR / "face_detection_yunet_2023mar.onnx"
+            if not model_path.exists():
+                return None
+            self._yunet_detector = cv2.FaceDetectorYN.create(
+                str(model_path), "", (320, 320), score_threshold=0.6, nms_threshold=0.3
+            )
+            self._yunet_input_size = (320, 320)
+            self._face_backend = "yunet_onnx"
+            return self._yunet_detector
+        except Exception:
+            self._yunet_detector = None
+            return None
 
     def _get_face_cascade(self):
-        if self._face_cascade is None:
-            try:
-                import cv2
-
-                cascade_path = (
-                    Path(cv2.data.haarcascades)
-                    / "haarcascade_frontalface_default.xml"
-                )
-                if cascade_path.exists():
-                    self._face_cascade = cv2.CascadeClassifier(str(cascade_path))
-            except Exception:
-                self._face_cascade = None
-        return self._face_cascade
-
-    def detect_faces(self, rgb_image: np.ndarray) -> list[dict[str, int]]:
-        """Detect frontal faces using OpenCV Haar Cascade. Returns [{x,y,w,h}]."""
-        cascade = self._get_face_cascade()
-        if cascade is None:
-            return []
+        """Fallback for OpenCV 4.x environments where CascadeClassifier exists."""
+        if self._face_cascade is not None:
+            return self._face_cascade
         try:
             import cv2
 
+            if not hasattr(cv2, "CascadeClassifier"):
+                return None
+            cascade_path = (
+                Path(cv2.data.haarcascades)
+                / "haarcascade_frontalface_default.xml"
+            )
+            if cascade_path.exists():
+                cc = cv2.CascadeClassifier(str(cascade_path))
+                if not cc.empty():
+                    self._face_cascade = cc
+                    self._face_backend = "haar_cascade"
+        except Exception:
+            self._face_cascade = None
+        return self._face_cascade
+
+    def detect_faces(self, rgb_image: np.ndarray) -> list[dict[str, int]]:
+        """
+        Detect faces using OpenCV YuNet ONNX (primary, OpenCV 5.x compatible)
+        with Haar Cascade fallback on OpenCV 4.x. Returns [{x,y,w,h}].
+        """
+        try:
+            import cv2
+
+            h, w = rgb_image.shape[:2]
+            yunet = self._get_yunet_detector()
+            if yunet is not None:
+                if self._yunet_input_size != (w, h):
+                    yunet.setInputSize((w, h))
+                    self._yunet_input_size = (w, h)
+                bgr = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2BGR)
+                _, dets = yunet.detect(bgr)
+                results = []
+                if dets is not None:
+                    for d in dets:
+                        fx, fy, fw, fh = int(d[0]), int(d[1]), int(d[2]), int(d[3])
+                        if fw >= 20 and fh >= 20:
+                            x1 = max(0, fx)
+                            y1 = max(0, fy)
+                            rw = min(w - x1, fw)
+                            rh = min(h - y1, fh)
+                            if rw >= 20 and rh >= 20:
+                                results.append({"x": x1, "y": y1, "w": rw, "h": rh})
+                results.sort(key=lambda b: b["w"] * b["h"], reverse=True)
+                return results[:5]
+
+            cascade = self._get_face_cascade()
+            if cascade is None:
+                self._face_backend = "unavailable"
+                return []
             gray = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2GRAY)
-            h, w = gray.shape[:2]
             min_size = max(40, min(h, w) // 10)
             faces = cascade.detectMultiScale(
                 gray,
@@ -56,12 +117,10 @@ class MediaQualityAgent:
                 minNeighbors=5,
                 minSize=(min_size, min_size),
             )
-            results = []
-            for x, y, fw, fh in faces:
-                results.append(
-                    {"x": int(x), "y": int(y), "w": int(fw), "h": int(fh)}
-                )
-            # Sort largest first
+            results = [
+                {"x": int(x), "y": int(y), "w": int(fw), "h": int(fh)}
+                for x, y, fw, fh in faces
+            ]
             results.sort(key=lambda b: b["w"] * b["h"], reverse=True)
             return results[:5]
         except Exception:

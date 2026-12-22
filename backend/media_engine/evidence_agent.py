@@ -167,29 +167,26 @@ class EvidenceReportAgent:
                 if face_res:
                     face_score = float(face_res["raw_manipulation_score"])
                     why_lines.append(
-                        f"On the zoomed-in face area alone, the detector gave a raw score of {_format_pct(face_score)}."
+                        f"On the zoomed-in face area alone (informational check), the detector gave a raw score of {_format_pct(face_score)}. "
+                        "Tight face crops are not used to override the verdict because this model produces higher false-positive scores on tightly cropped real faces."
                     )
                     evidence_items.append({
                         "source_agent": "image_analysis_agent",
-                        "severity": "indicator" if face_score >= MANIPULATION_HIGH_THRESHOLD else "info",
+                        "severity": "info",
                         "category": "face_crop_analysis",
                         "message": (
-                            f"Focused face-crop uncalibrated manipulation score: {face_score:.2f} "
-                            f"(label: {face_res['predicted_label']})."
+                            f"Informational face-crop uncalibrated manipulation score: {face_score:.2f} "
+                            f"(label: {face_res['predicted_label']}). "
+                            "Kept informational only — empirical audit showed tight face crops raised FPR on real portraits "
+                            "(0.04 -> 0.28) and Celeb-DF v2 real videos (0.00 -> 0.83) on this full-image ViT checkpoint."
                         ),
                     })
                     if abs(full_score - face_score) >= 0.35:
                         contradictions.append(
-                            f"The full image ({_format_pct(full_score)}) and the cropped face area "
-                            f"({_format_pct(face_score)}) gave very different scores. "
-                            "This can happen when only the face or background was edited."
+                            f"The full image ({_format_pct(full_score)}) and the zoomed-in face crop "
+                            f"({_format_pct(face_score)}) differed noticeably. On this model, tight crops "
+                            "frequently score real faces higher, so the full-image score remains primary."
                         )
-                        if assessment_category != CATEGORY_FLAGGED and face_score >= MANIPULATION_HIGH_THRESHOLD:
-                            assessment_category = CATEGORY_INCONCLUSIVE
-                            assessment_rationale = (
-                                "The full image and the cropped face area disagreed strongly, "
-                                "so SecureX marked this result as Inconclusive for manual checking."
-                            )
 
                 sec_res = img_res.get("secondary_ai_generated_result")
                 if sec_res:

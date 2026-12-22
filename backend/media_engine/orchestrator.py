@@ -60,6 +60,16 @@ class MediaOrchestrator:
         except ImportError:
             pass
 
+        yunet_available = False
+        try:
+            import cv2
+            yunet_available = (
+                hasattr(cv2, "FaceDetectorYN")
+                and (MODELS_CACHE_DIR / "face_detection_yunet_2023mar.onnx").exists()
+            )
+        except ImportError:
+            yunet_available = False
+
         return {
             "hardware": {
                 "platform": platform.platform(),
@@ -70,6 +80,9 @@ class MediaOrchestrator:
                 "ffmpeg_available": ffmpeg_path is not None,
                 "ffmpeg_source": "system_or_imageio_ffmpeg" if ffmpeg_path else "missing",
                 "c2pa_library_available": c2pa_installed,
+                "face_detector_backend": (
+                    "yunet_onnx" if yunet_available else self.quality_agent._face_backend
+                ),
                 "models_cache_dir": str(MODELS_CACHE_DIR),
                 "limits_mb": {
                     "image": MAX_IMAGE_BYTES // (1024 * 1024),

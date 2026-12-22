@@ -5,18 +5,38 @@
 # local CPU deployment (no optimizer states or extra bins):
 #   1. Image Deepfake: prithivMLmods/Deep-Fake-Detector-v2-Model (~327 MB)
 #   2. Audio Anti-Spoof: mo-thecreator/Deepfake-audio-detection (~361 MB)
+#   3. Face Detector: OpenCV Zoo YuNet ONNX (~0.23 MB, MIT)
 # Optional (--include-sdxl):
-#   3. AI-Generated Image: Organika/sdxl-detector (~350 MB)
+#   4. AI-Generated Image: Organika/sdxl-detector (~350 MB)
 #
 # Total default download: ~688 MB (well within 16 GB budget).
 # =========================================================
 
 import argparse
+import urllib.request
 from pathlib import Path
 
 from huggingface_hub import hf_hub_download
 
 from media_engine.config import MODELS_CACHE_DIR, MODEL_REGISTRY
+
+YUNET_FILENAME = "face_detection_yunet_2023mar.onnx"
+YUNET_URL = (
+    "https://github.com/opencv/opencv_zoo/raw/main/models/"
+    "face_detection_yunet/face_detection_yunet_2023mar.onnx"
+)
+
+
+def download_yunet() -> None:
+    target = MODELS_CACHE_DIR / YUNET_FILENAME
+    print(f"\n[face_detector] Checking OpenCV Zoo YuNet ONNX (~0.23 MB, MIT)")
+    if target.exists() and target.stat().st_size > 100_000:
+        size_kb = target.stat().st_size / 1024
+        print(f"  OK  {YUNET_FILENAME} already cached ({size_kb:.1f} KB) -> {target}")
+        return
+    urllib.request.urlretrieve(YUNET_URL, str(target))
+    size_kb = target.stat().st_size / 1024
+    print(f"  OK  {YUNET_FILENAME} ({size_kb:.1f} KB) -> {target}")
 
 
 def download_model(key: str) -> None:
@@ -49,6 +69,7 @@ def main():
 
     download_model("image_deepfake")
     download_model("audio_antispoof")
+    download_yunet()
     if args.include_sdxl:
         download_model("image_ai_generated")
 
