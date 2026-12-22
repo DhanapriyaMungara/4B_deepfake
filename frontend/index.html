@@ -1,0 +1,1467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        SecureX | Cyber Threat Protection
+    </title>
+
+    <link
+        rel="stylesheet"
+        href="style.css"
+    >
+
+</head>
+
+
+<body>
+
+
+    <!-- =====================================================
+         ANIMATED CYBER BACKGROUND
+    ====================================================== -->
+
+    <div class="cyber-background">
+
+        <div class="grid"></div>
+
+        <span class="particle p1"></span>
+        <span class="particle p2"></span>
+        <span class="particle p3"></span>
+        <span class="particle p4"></span>
+        <span class="particle p5"></span>
+        <span class="particle p6"></span>
+
+        <div class="scan-line"></div>
+
+    </div>
+
+
+
+    <!-- =====================================================
+         SPLASH SCREEN
+    ====================================================== -->
+
+    <section
+        id="splashScreen"
+        class="screen splash-screen"
+    >
+
+        <div class="splash-content">
+
+            <img
+                src="assets/securex_logo.png"
+                alt="SecureX Logo"
+                class="splash-logo"
+            >
+
+            <h1>
+                SecureX
+            </h1>
+
+            <p>
+                PROTECT • CONNECT • EMPOWER
+            </p>
+
+            <div class="loading-line">
+                <span></span>
+            </div>
+
+        </div>
+
+    </section>
+
+
+
+    <!-- =====================================================
+         LOGIN SCREEN
+    ====================================================== -->
+
+    <section
+        id="loginScreen"
+        class="screen login-screen hidden"
+    >
+
+        <div class="login-card">
+
+            <div class="login-logo-container">
+
+                <img
+                    src="assets/securex_logo.png"
+                    alt="SecureX Logo"
+                    class="login-logo"
+                >
+
+            </div>
+
+
+            <h1>
+                Welcome to SecureX
+            </h1>
+
+
+            <p class="login-subtitle">
+                AI-powered cyber threat detection and awareness
+            </p>
+
+
+            <form id="loginForm">
+
+                <div class="input-group">
+
+                    <label for="email">
+                        Email Address
+                    </label>
+
+                    <input
+                        type="email"
+                        id="email"
+                        name="email"
+                        placeholder="Enter your email"
+                        autocomplete="username"
+                        required
+                    >
+
+                </div>
+
+
+                <div class="input-group">
+
+                    <label for="password">
+                        Password
+                    </label>
+
+
+                    <div class="password-wrapper">
+
+                        <input
+                            type="password"
+                            id="password"
+                            name="password"
+                            placeholder="Enter your password"
+                            autocomplete="current-password"
+                            required
+                        >
+
+
+                        <button
+                            type="button"
+                            id="togglePassword"
+                            class="password-toggle"
+                            aria-label="Show password"
+                        >
+                            ◉
+                        </button>
+
+                    </div>
+
+                </div>
+
+
+                <div class="remember-row">
+
+                    <label class="remember-label">
+
+                        <input
+                            type="checkbox"
+                            id="rememberMe"
+                        >
+
+                        <span>
+                            Remember me
+                        </span>
+
+                    </label>
+
+
+                    <span class="secure-text">
+                        🔒 Secure Login
+                    </span>
+
+                </div>
+
+
+                <button
+                    type="submit"
+                    class="primary-button login-button"
+                >
+
+                    <span>
+                        Enter SecureX
+                    </span>
+
+                    <span>
+                        →
+                    </span>
+
+                </button>
+
+            </form>
+
+
+            <div
+                id="loginMessage"
+                class="login-message"
+            ></div>
+
+
+            <p class="security-note">
+                Your password is protected and should never be shared.
+            </p>
+
+        </div>
+
+    </section>
+
+
+
+    <!-- =====================================================
+         MAIN APPLICATION
+    ====================================================== -->
+
+    <main
+        id="app"
+        class="app hidden"
+    >
+
+
+        <!-- =================================================
+             TOP NAVIGATION
+        ================================================== -->
+
+        <header class="top-navbar">
+
+            <button
+                id="menuButton"
+                class="menu-button"
+                aria-label="Open navigation menu"
+            >
+
+                <span></span>
+                <span></span>
+                <span></span>
+
+            </button>
+
+
+            <div class="nav-brand">
+
+                <img
+                    src="assets/securex_logo.png"
+                    alt="SecureX"
+                    class="nav-logo"
+                >
+
+                <span>
+                    SecureX
+                </span>
+
+            </div>
+
+
+            <div class="nav-actions">
+
+                <div class="online-status">
+
+                    <span class="status-dot"></span>
+
+                    <span>
+                        Protected
+                    </span>
+
+                </div>
+
+
+                <button
+                    id="profileButton"
+                    class="profile-button"
+                    aria-label="Open profile"
+                >
+
+                    <span class="profile-icon">
+                        👤
+                    </span>
+
+                </button>
+
+            </div>
+
+        </header>
+
+
+
+        <!-- =================================================
+             SIDE MENU
+        ================================================== -->
+
+        <aside
+            id="sideMenu"
+            class="side-menu"
+        >
+
+            <div class="side-menu-header">
+
+                <div>
+
+                    <small>
+                        SECUREX
+                    </small>
+
+                    <h2>
+                        Security Center
+                    </h2>
+
+                </div>
+
+
+                <button
+                    id="closeMenu"
+                    class="close-menu"
+                >
+                    ×
+                </button>
+
+            </div>
+
+
+            <nav class="menu-navigation">
+
+                <button
+                    class="menu-item active"
+                    data-page="home"
+                >
+
+                    <span>
+                        ⌂
+                    </span>
+
+                    <span>
+                        Home
+                    </span>
+
+                </button>
+
+
+                <button
+                    class="menu-item"
+                    data-page="risk"
+                >
+
+                    <span>
+                        ⌕
+                    </span>
+
+                    <span>
+                        Risk Analysis
+                    </span>
+
+                </button>
+
+
+                <button
+                    class="menu-item"
+                    data-page="history"
+                >
+
+                    <span>
+                        ▣
+                    </span>
+
+                    <span>
+                        Analysis History
+                    </span>
+
+                </button>
+
+
+                <button
+                    class="menu-item"
+                    data-page="awareness"
+                >
+
+                    <span>
+                        ◉
+                    </span>
+
+                    <span>
+                        Awareness & Updates
+                    </span>
+
+                </button>
+
+
+                <button
+                    class="menu-item"
+                    data-page="settings"
+                >
+
+                    <span>
+                        ⚙
+                    </span>
+
+                    <span>
+                        Settings
+                    </span>
+
+                </button>
+
+            </nav>
+
+
+            <div class="menu-footer">
+
+                <div class="privacy-mini">
+
+                    <span>
+                        🛡
+                    </span>
+
+                    <div>
+
+                        <strong>
+                            Privacy First
+                        </strong>
+
+                        <small>
+                            Your sensitive data stays protected.
+                        </small>
+
+                    </div>
+
+                </div>
+
+
+                <button
+                    id="logoutButton"
+                    class="logout-button"
+                >
+                    ⇥ Logout
+                </button>
+
+            </div>
+
+        </aside>
+
+
+        <div
+            id="menuOverlay"
+            class="menu-overlay"
+        ></div>
+
+
+
+        <!-- =================================================
+             HOME PAGE
+        ================================================== -->
+
+        <section
+            id="homePage"
+            class="page active-page"
+        >
+
+            <div class="hero-section">
+
+                <div class="hero-text">
+
+                    <span class="eyebrow">
+                        AI-POWERED CYBER SECURITY
+                    </span>
+
+
+                    <h1>
+
+                        Detect threats.
+
+                        <span>
+                            Understand risks.
+                        </span>
+
+                        Stay protected.
+
+                    </h1>
+
+
+                    <p>
+                        SecureX analyzes suspicious messages, URLs,
+                        and emails while protecting your
+                        sensitive information.
+                    </p>
+
+                </div>
+
+
+                <div class="hero-logo">
+
+                    <div class="logo-orbit orbit-one"></div>
+                    <div class="logo-orbit orbit-two"></div>
+
+
+                    <img
+                        src="assets/securex_logo.png"
+                        alt="SecureX"
+                    >
+
+                </div>
+
+            </div>
+
+
+
+            <!-- =============================================
+                 HOME CARDS
+            ============================================== -->
+
+            <div class="home-grid">
+
+
+                <!-- =========================================
+                     RISK ANALYSIS
+                ========================================== -->
+
+                <article
+                    class="dashboard-card analysis-card"
+                >
+
+                    <div class="card-top">
+
+                        <div class="card-icon analysis-icon">
+                            ⌕
+                        </div>
+
+                        <span class="card-label">
+                            AI ANALYSIS
+                        </span>
+
+                    </div>
+
+
+                    <h2>
+                        Risk Analysis
+                    </h2>
+
+
+                    <p>
+                        Check a message, URL, or email
+                        for phishing, fraud and social-engineering risks.
+                    </p>
+
+
+                    <div class="analysis-types">
+
+                        <span>
+                            Message
+                        </span>
+
+                        <span>
+                            URL
+                        </span>
+                        <!--
+                        <span>
+                            Screenshot
+                        </span>
+                    -->
+                        <span>
+                            Email
+                        </span>
+
+                    </div>
+
+
+                    <button
+                        class="primary-button"
+                        data-page-target="risk"
+                    >
+
+                        Start Risk Analysis
+
+                        <span>
+                            →
+                        </span>
+
+                    </button>
+
+                </article>
+
+
+
+                <!-- =========================================
+                     COMMUNITY AWARENESS
+                ========================================== -->
+
+                <article
+                    class="dashboard-card awareness-card"
+                >
+
+                    <div class="card-top">
+
+                        <div class="card-icon awareness-icon">
+                            ◉
+                        </div>
+
+                        <span
+                            class="card-label awareness-label"
+                        >
+                            AWARENESS
+                        </span>
+
+                    </div>
+
+
+                    <div class="awareness-heading">
+
+                        <div>
+
+                            <h2>
+                                Cyber Awareness
+                            </h2>
+
+                            <p>
+                                Stay informed about emerging threats.
+                            </p>
+
+                        </div>
+
+
+                        <span
+                            id="awarenessCount"
+                            class="alert-count"
+                        >
+                            0
+                        </span>
+
+                    </div>
+
+
+                    <!--
+                        IMPORTANT:
+                        JavaScript loads real anonymous
+                        awareness records here.
+                    -->
+
+                    <div
+    id="homeAwarenessList"
+    class="awareness-list"
+>
+    <div class="awareness-empty">
+
+        <div class="awareness-empty-icon">
+            🛡
+        </div>
+
+        <strong>
+            Privacy-first community protection
+        </strong>
+
+        <small>
+            SecureX shares only anonymous cyber-threat
+            patterns and safety guidance. User messages
+            and sensitive information are never published.
+        </small>
+
+    </div>
+</div>
+
+
+                    <button
+                        class="secondary-button"
+                        data-page-target="awareness"
+                    >
+
+                        View All Awareness Updates
+
+                        <span>
+                            →
+                        </span>
+
+                    </button>
+
+                </article>
+
+            </div>
+
+
+
+            <!-- =================================================
+                 PRIVACY GATE
+            ================================================== -->
+
+            <section class="privacy-banner">
+
+                <div class="privacy-shield">
+                    🛡
+                </div>
+
+
+                <div class="privacy-content">
+
+                    <strong>
+                        Privacy Gate is always active
+                    </strong>
+
+
+                    <p>
+                        SecureX detects and masks sensitive information
+                        such as OTPs, phone numbers, email addresses,
+                        account numbers and other personal data before
+                        risk analysis.
+                    </p>
+
+                </div>
+
+
+                <span class="privacy-status">
+                    ● ACTIVE
+                </span>
+
+            </section>
+
+
+
+            <!-- =================================================
+                 QUICK STATS
+            ================================================== -->
+
+            <section class="stats-section">
+
+                <div class="stat-box">
+
+                    <span>
+                        Threats Checked
+                    </span>
+
+                    <strong id="threatsChecked">
+                        0
+                    </strong>
+
+                </div>
+
+
+                <div class="stat-box">
+
+                    <span>
+                        High Risks Detected
+                    </span>
+
+                    <strong id="highRisks">
+                        0
+                    </strong>
+
+                </div>
+
+
+                <div class="stat-box">
+
+                    <span>
+                        Privacy Actions
+                    </span>
+
+                    <strong id="privacyActions">
+                        0
+                    </strong>
+
+                </div>
+
+
+                <div class="stat-box">
+
+                    <span>
+                        Awareness Updates
+                    </span>
+
+                    <strong id="awarenessUpdates">
+                        0
+                    </strong>
+
+                </div>
+
+            </section>
+
+        </section>
+
+
+
+        <!-- =================================================
+             RISK ANALYSIS PAGE
+        ================================================== -->
+
+        <section
+            id="riskPage"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <div>
+
+                    <span class="eyebrow">
+                        SECURITY ENGINE
+                    </span>
+
+
+                    <h1>
+                        Risk Analysis
+                    </h1>
+
+
+                    <p>
+                        Submit suspicious content for privacy-first analysis.
+                    </p>
+
+                </div>
+
+            </div>
+
+
+            <div class="risk-layout">
+
+
+                <!-- INPUT PANEL -->
+
+                <div class="analysis-panel">
+
+                    <div class="panel-heading">
+
+                        <h2>
+                            What do you want to check?
+                        </h2>
+
+
+                        <p>
+                            Your sensitive information will be masked
+                            before analysis.
+                        </p>
+
+                    </div>
+
+
+                    <div class="input-type-tabs">
+
+                        <button
+                            class="input-tab active"
+                            data-input-type="message"
+                        >
+                            💬 Message
+                        </button>
+
+
+                        <button
+                            class="input-tab"
+                            data-input-type="url"
+                        >
+                            🔗 URL
+                        </button>
+
+
+                        <button
+                            class="input-tab"
+                            data-input-type="email"
+                        >
+                            ✉ Email
+                        </button>
+
+                    <!-- screenshot
+                        <button
+                            class="input-tab"
+                            data-input-type="screenshot"
+                        >
+                            🖼 Screenshot
+                        </button>
+                    -->
+                    </div>
+
+
+                    <div
+                        id="textInputArea"
+                        class="analysis-input-area"
+                    >
+
+                        <textarea
+                            id="analysisInput"
+                            placeholder="Paste the suspicious message, URL or email here..."
+                        ></textarea>
+
+
+                        <div class="privacy-detection">
+
+                            <span>
+                                🛡
+                            </span>
+
+
+                            <span>
+                                SecureX will mask sensitive data
+                                before analysis.
+                            </span>
+
+                        </div>
+
+                    </div>
+
+
+                    <div
+                        id="screenshotInputArea"
+                        class="analysis-input-area hidden"
+                    >
+
+                        <div class="upload-box">
+
+                            <div class="upload-icon">
+                                ↑
+                            </div>
+
+
+                            <h3>
+                                Upload Screenshot
+                            </h3>
+
+
+                            <p>
+                                PNG, JPG or JPEG
+                            </p>
+
+
+                            <input
+                                type="file"
+                                id="screenshotInput"
+                                accept="image/png,image/jpeg"
+                            >
+
+                        </div>
+
+                    </div>
+
+
+                    <button
+                        id="analyzeButton"
+                        class="primary-button analyze-button"
+                    >
+                        🛡 Analyze Securely
+                    </button>
+
+                </div>
+
+
+
+                <!-- RESULT PANEL -->
+
+                <div
+                    id="analysisResult"
+                    class="result-panel"
+                >
+
+                    <div class="empty-result">
+
+                        <div class="result-icon">
+                            ◈
+                        </div>
+
+
+                        <h2>
+                            Ready for Analysis
+                        </h2>
+
+
+                        <p>
+                            Your risk assessment will appear here.
+                        </p>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+
+            <!-- PRIVACY PROCESS -->
+
+            <div class="privacy-process">
+
+                <div class="process-step">
+
+                    <span>
+                        01
+                    </span>
+
+
+                    <strong>
+                        Detect Sensitive Data
+                    </strong>
+
+
+                    <small>
+                        OTP, email, phone, account details
+                    </small>
+
+                </div>
+
+
+                <div class="process-arrow">
+                    →
+                </div>
+
+
+                <div class="process-step">
+
+                    <span>
+                        02
+                    </span>
+
+
+                    <strong>
+                        Mask / Redact
+                    </strong>
+
+
+                    <small>
+                        Personal information is sanitized
+                    </small>
+
+                </div>
+
+
+                <div class="process-arrow">
+                    →
+                </div>
+
+
+                <div class="process-step">
+
+                    <span>
+                        03
+                    </span>
+
+
+                    <strong>
+                        Analyze Risk
+                    </strong>
+
+
+                    <small>
+                        Threat intelligence analysis
+                    </small>
+
+                </div>
+
+
+                <div class="process-arrow">
+                    →
+                </div>
+
+
+                <div class="process-step">
+
+                    <span>
+                        04
+                    </span>
+
+
+                    <strong>
+                        Explain & Protect
+                    </strong>
+
+
+                    <small>
+                        Risk score + recommended action
+                    </small>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+
+        <!-- =================================================
+             HISTORY PAGE
+        ================================================== -->
+
+        <section
+            id="historyPage"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <div>
+
+                    <span class="eyebrow">
+                        SECURITY RECORDS
+                    </span>
+
+
+                    <h1>
+                        Analysis History
+                    </h1>
+
+
+                    <p>
+                        Review your previous security analyses.
+                    </p>
+
+                </div>
+
+            </div>
+
+
+            <div class="history-container">
+
+                <div class="history-header">
+
+                    <h2>
+                        Recent Analysis
+                    </h2>
+
+
+                    <button
+                        id="clearHistory"
+                        class="small-button"
+                    >
+                        Clear Local History
+                    </button>
+
+                </div>
+
+
+                <div id="historyList">
+
+                    <div class="empty-history">
+
+                        <div>
+                            ▣
+                        </div>
+
+
+                        <h3>
+                            No analysis yet
+                        </h3>
+
+
+                        <p>
+                            Your completed analyses will appear here.
+                        </p>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+
+        <!-- =================================================
+             AWARENESS PAGE
+        ================================================== -->
+
+        <section
+            id="awarenessPage"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <div>
+
+                    <span class="eyebrow">
+                        COMMUNITY PROTECTION
+                    </span>
+
+
+                    <h1>
+                        Awareness & Updates
+                    </h1>
+
+
+                    <p>
+                        Anonymous cyber-threat information to help
+                        everyone stay safe.
+                    </p>
+
+                </div>
+
+
+                <div class="awareness-live">
+
+                    <span class="status-dot"></span>
+
+                    LIVE UPDATES
+
+                </div>
+
+            </div>
+
+
+            <!--
+                JavaScript loads the real PostgreSQL-backed
+                awareness records into this container.
+            -->
+
+            <div
+                id="awarenessPageList"
+                class="full-awareness-list"
+            >
+
+                <div class="awareness-empty">
+
+                    <div class="awareness-empty-icon">
+                        🛡️
+                    </div>
+
+
+                    <h3>
+                        Loading Awareness Updates...
+                    </h3>
+
+
+                    <p>
+                        SecureX will load anonymous critical
+                        threat awareness information here.
+                    </p>
+
+                </div>
+
+            </div>
+
+
+            <div class="awareness-principle">
+
+                <span>
+                    🛡
+                </span>
+
+
+                <div>
+
+                    <strong>
+                        Privacy-first community awareness
+                    </strong>
+
+
+                    <p>
+                        SecureX does not publish users' personal
+                        information. Awareness updates contain
+                        anonymous threat patterns and safety guidance,
+                        not private user data.
+                    </p>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+
+        <!-- =================================================
+             SETTINGS PAGE
+        ================================================== -->
+
+        <section
+            id="settingsPage"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <div>
+
+                    <span class="eyebrow">
+                        CONFIGURATION
+                    </span>
+
+
+                    <h1>
+                        Settings
+                    </h1>
+
+
+                    <p>
+                        Manage your SecureX preferences.
+                    </p>
+
+                </div>
+
+            </div>
+
+
+            <div class="settings-container">
+
+
+                <div class="setting-item">
+
+                    <div>
+
+                        <strong>
+                            Privacy Gate
+                        </strong>
+
+
+                        <p>
+                            Always mask sensitive data before analysis.
+                        </p>
+
+                    </div>
+
+
+                    <label class="switch">
+
+                        <input
+                            type="checkbox"
+                            checked
+                            disabled
+                        >
+
+                        <span class="slider"></span>
+
+                    </label>
+
+                </div>
+
+
+                <div class="setting-item">
+
+                    <div>
+
+                        <strong>
+                            Awareness Notifications
+                        </strong>
+
+
+                        <p>
+                            Show important cyber-awareness updates.
+                        </p>
+
+                    </div>
+
+
+                    <label class="switch">
+
+                        <input
+                            type="checkbox"
+                            id="awarenessNotifications"
+                            checked
+                        >
+
+                        <span class="slider"></span>
+
+                    </label>
+
+                </div>
+
+
+                <div class="setting-item">
+
+                    <div>
+
+                        <strong>
+                            Local Analysis History
+                        </strong>
+
+
+                        <p>
+                            Keep recent analysis results in this browser.
+                        </p>
+
+                    </div>
+
+
+                    <label class="switch">
+
+                        <input
+                            type="checkbox"
+                            id="localHistory"
+                            checked
+                        >
+
+                        <span class="slider"></span>
+
+                    </label>
+
+                </div>
+
+            </div>
+
+        </section>
+
+    </main>
+
+
+
+    <!-- =====================================================
+         PROFILE POPUP
+    ====================================================== -->
+
+    <div
+        id="profilePopup"
+        class="profile-popup hidden"
+    >
+
+        <div class="profile-popup-header">
+
+            <div class="profile-avatar">
+                👤
+            </div>
+
+
+            <div>
+
+                <strong id="profileEmail">
+                    User
+                </strong>
+
+
+                <small>
+                    SecureX User
+                </small>
+
+            </div>
+
+        </div>
+
+
+        <button
+            id="popupLogout"
+        >
+            ⇥ Logout
+        </button>
+
+    </div>
+
+
+
+    <!-- =====================================================
+         TOAST
+    ====================================================== -->
+
+    <div
+        id="toast"
+        class="toast"
+    >
+
+        <span id="toastIcon">
+            ✓
+        </span>
+
+
+        <span id="toastMessage">
+            Success
+        </span>
+
+    </div>
+
+
+
+    <script src="script.js"></script>
+
+</body>
+</html>
