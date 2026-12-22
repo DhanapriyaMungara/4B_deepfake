@@ -1,6 +1,7 @@
 /* =========================================================
    SECUREX PS-CYBER-02 MEDIA AUTHENTICITY FRONTEND
    Connects to real FastAPI /media/* endpoints.
+   Plain-English primary report + expandable Technical Details.
    Zero mock predictions. Zero hardcoded scores.
 ========================================================= */
 
@@ -8,19 +9,19 @@
     const MEDIA_SPECS = {
         image: {
             title: "Upload Image (JPG, JPEG, PNG)",
-            hint: "Max 15 MB • Magic-byte validated • Local ViT deepfake detector",
+            hint: "Max 15 MB • Magic-byte validated • Local portrait manipulation detector",
             accept: ".jpg,.jpeg,.png,image/jpeg,image/png",
             endpoint: "/media/analyze/image",
         },
         audio: {
             title: "Upload Audio (WAV, MP3)",
-            hint: "Max 25 MB • Magic-byte validated • Local Wav2Vec2 anti-spoofing",
+            hint: "Max 25 MB • Magic-byte validated • Local synthetic-speech detector",
             accept: ".wav,.mp3,audio/wav,audio/mpeg",
             endpoint: "/media/analyze/audio",
         },
         video: {
             title: "Upload Video (MP4, MOV, WEBM, MKV, AVI)",
-            hint: "Max 60 MB • Max 120s • Frame-based visual + audio track check",
+            hint: "Max 60 MB • Max 120s • Sampled still frames + extracted audio check",
             accept: ".mp4,.mov,.webm,.mkv,.avi,video/mp4,video/quicktime,video/webm,video/x-msvideo",
             endpoint: "/media/analyze/video",
         },
@@ -83,7 +84,9 @@
 
     function categoryClass(cat) {
         const c = (cat || "").toLowerCase();
-        if (c.includes("potentially manipulated")) return "badge-danger";
+        if (c.includes("possible ai-generated") || c.includes("potentially manipulated")) {
+            return "badge-danger";
+        }
         if (c.includes("no strong")) return "badge-safe";
         if (c.includes("inconclusive")) return "badge-warn";
         return "badge-muted";
@@ -211,26 +214,60 @@
         if (progressBox) progressBox.classList.add("hidden");
     }
 
-    function renderReport(data) {
-        if (!resultPanel) return;
-        const score =
-            data.manipulation_score !== null && data.manipulation_score !== undefined
-                ? Number(data.manipulation_score)
-                : null;
-        const scorePct = score !== null ? Math.round(score * 100) : null;
-        const badgeCls = categoryClass(data.assessment_category);
+    function renderModalityCards(data) {
+        const mods = data.modality_summaries || {};
+        if (data.media_type === "video" && (mods.visual || mods.audio)) {
+            const buildCard = (m, fallbackTitle) => {
+                if (!m) return "";
+                const cls = categoryClass(m.category);
+                const pctText =
+                    m.score_pct !== null && m.score_pct !== undefined
+                        ? `${m.score_pct}% raw score`
+                        : m.raw_score_withheld
+                            ? "Withheld (non-speech)"
+                            : "N/A";
+                const bar =
+                    m.score_pct !== null && m.score_pct !== undefined
+                        ? `<div class="score-meter"><div class="score-meter-fill ${cls}" style="width:${m.score_pct}%"></div></div>`
+                        : "";
+                return `
+                    <div class="modality-card">
+                        <div class="modality-card-top">
+                            <h4>${esc(m.title || fallbackTitle)}</h4>
+                            <span class="detector-score-pill">${esc(pctText)}</span>
+                        </div>
+                        <span class="assessment-badge ${cls}" style="font-size:11px;padding:4px 9px;">${esc(m.category || "Not analyzed")}</span>
+                        ${bar}
+                        <p>${esc(m.summary || "")}</p>
+                    </div>
+                `;
+            };
+            return `
+                <div class="modality-split-grid">
+                    ${buildCard(mods.visual, "Visual Analysis")}
+                    ${buildCard(mods.audio, "Audio Analysis")}
+                </div>
+            `;
+        }
+        if (data.media_type === "image" && mods.image) {
+            return `<div class="modality-disclosure"><strong>Scope:</strong> ${esc(mods.image.scope_note || "")}</div>`;
+        }
+        return "";
+    }
 
+    function renderTechnicalDetails(data) {
         const warnings = Array.isArray(data.quality_warnings) ? data.quality_warnings : [];
         const contradictions = Array.isArray(data.contradictions) ? data.contradictions : [];
         const evidence = Array.isArray(data.evidence_items) ? data.evidence_items : [];
         const tools = Array.isArray(data.tools_executed) ? data.tools_executed : [];
         const detectors = Array.isArray(data.detector_outputs) ? data.detector_outputs : [];
+        const qMetrics = (data.quality_assessment && data.quality_assessment.metrics) || {};
 
         const detectorRows = detectors
             .map((d) => {
                 const s =
                     d.raw_manipulation_score !== null && d.raw_manipulation_score !== undefined
-                        ? Number(d.raw_manipulation_score).toFixed(3)
+                        ? Number(d.raw_manipulation_score).toFixed(4)
                         : "N/A";
                 return `
                     <div class="detector-row">
@@ -238,11 +275,81 @@
                             <strong>${esc(d.agent || "Detector")}</strong>
                             <small>${esc(d.model_id || "Unavailable")} • ${esc(d.task_scope || "")}</small>
                         </div>
-                        <span class="detector-score-pill">${esc(s)} (${esc(d.status || "")})</span>
+                        <span class="detector-score-pill">raw=${esc(s)} (${esc(d.status || "")})</span>
                     </div>
                 `;
             })
             .join("");
+
+        // Optional sampled video frames table (from real detector output)
+        let frameTableHtml = "";
+        const visDet = detectors.find((d) => d.agent === "video_visual_frame_detector");
+        const frames = (visDet && visDet.details && Array.isArray(visDet.details.frame_results))
+            ? visDet.details.frame_results
+            : [];
+        if (frames.length) {
+            frameTableHtml = `
+                <div class="result-section">
+                    <h3>Sampled Frame Scores (Uncalibrated)</h3>
+                    <div class="frame-table-wrap">
+                        <table class="frame-table">
+                            <thead>
+                                <tr><th>Time (s)</th><th>Faces</th><th>Sharpness</th><th>Frame Score</th><th>Face Crop</th></tr>
+                            </thead>
+                            <tbody>
+                                ${frames.map((f) => `
+                                    <tr>
+                                        <td>${esc(f.timestamp_sec)}</td>
+                                        <td>${esc(f.face_count)}</td>
+                                        <td>${esc(f.sharpness)}</td>
+                                        <td>${f.raw_manipulation_score !== null ? (Number(f.raw_manipulation_score) * 100).toFixed(1) + "%" : "N/A"}</td>
+                                        <td>${f.face_crop_score !== null && f.face_crop_score !== undefined ? (Number(f.face_crop_score) * 100).toFixed(1) + "%" : "—"}</td>
+                                    </tr>
+                                `).join("")}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Optional audio window scores
+        let windowTableHtml = "";
+        const audDet = detectors.find((d) => d.agent === "audio_analysis_agent");
+        const windows = (audDet && Array.isArray(audDet.window_results)) ? audDet.window_results : [];
+        if (windows.length) {
+            windowTableHtml = `
+                <div class="result-section">
+                    <h3>Audio Segment Scores (Uncalibrated)</h3>
+                    <div class="frame-table-wrap">
+                        <table class="frame-table">
+                            <thead>
+                                <tr><th>Window</th><th>Raw Model Label</th><th>Raw Score</th></tr>
+                            </thead>
+                            <tbody>
+                                ${windows.map((w) => `
+                                    <tr>
+                                        <td>${esc(w.start_sec)}s – ${esc(w.end_sec)}s</td>
+                                        <td>${esc(w.predicted_label)}</td>
+                                        <td>${(Number(w.raw_manipulation_score) * 100).toFixed(1)}% (${Number(w.raw_manipulation_score).toFixed(4)})</td>
+                                    </tr>
+                                `).join("")}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        const heatmapHtml = data.saliency_heatmap_base64
+            ? `
+                <div class="result-section">
+                    <h3>Model Gradient Saliency Overlay</h3>
+                    <p class="muted-note">${esc(data.saliency_method || "Input-gradient attribution from the actual PyTorch model (highlights regions influencing the logit; not exact forgery segmentation).")}</p>
+                    <img src="${data.saliency_heatmap_base64}" alt="Model gradient saliency overlay" class="saliency-img">
+                </div>
+            `
+            : "";
 
         const toolBadges = tools
             .map(
@@ -253,15 +360,77 @@
             )
             .join("");
 
-        const heatmapHtml = data.saliency_heatmap_base64
-            ? `
-                <div class="result-section">
-                    <h3>🔥 Model Gradient Saliency Overlay</h3>
-                    <p class="muted-note">${esc(data.saliency_method || "Input-gradient attribution from the actual PyTorch model.")}</p>
-                    <img src="${data.saliency_heatmap_base64}" alt="Model gradient saliency overlay" class="saliency-img">
+        const metricItems = Object.entries(qMetrics)
+            .filter(([k, v]) => k !== "faces" && k !== "speech_suitability_reasons" && typeof v !== "object")
+            .slice(0, 12)
+            .map(([k, v]) => `<div class="tech-meta-item"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`)
+            .join("");
+
+        return `
+            <details class="technical-details-box">
+                <summary>Technical Details (Model, Raw Softmax, Quality Metrics &amp; Agents)</summary>
+                <div class="technical-details-body">
+                    <div class="tech-meta-grid">
+                        <div class="tech-meta-item"><span>Primary Model</span><strong>${esc(data.primary_model_id || "Unavailable")}</strong></div>
+                        <div class="tech-meta-item"><span>Model Version</span><strong>${esc(data.primary_model_version || "N/A")}</strong></div>
+                        <div class="tech-meta-item"><span>Calibrated Probability?</span><strong>No (uncalibrated softmax)</strong></div>
+                        <div class="tech-meta-item"><span>Processing Time</span><strong>${Number(data.processing_time_ms || 0)} ms</strong></div>
+                        <div class="tech-meta-item"><span>SHA-256</span><strong>${esc((data.media_sha256 || "").slice(0, 20))}…</strong></div>
+                        <div class="tech-meta-item"><span>Temp Upload Deleted</span><strong>${data.temp_file_deleted ? "Yes" : "No"}</strong></div>
+                    </div>
+
+                    ${detectorRows ? `<div class="result-section"><h3>Individual Detector Outputs</h3>${detectorRows}</div>` : ""}
+                    ${frameTableHtml}
+                    ${windowTableHtml}
+                    ${heatmapHtml}
+                    ${metricItems ? `<div class="result-section"><h3>Quality / Acoustic Metrics</h3><div class="tech-meta-grid">${metricItems}</div></div>` : ""}
+                    ${contradictions.length ? `<div class="result-section warning-box"><h3>Contradictions Flagged</h3><ul>${contradictions.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>` : ""}
+                    ${warnings.length ? `<div class="result-section warning-box"><h3>Quality Warnings</h3><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
+                    <div class="result-section">
+                        <h3>Structured Evidence Log</h3>
+                        <ul class="evidence-list">
+                            ${evidence.map((ev) => `<li><span class="ev-tag ev-${esc(ev.severity || "info")}">${esc((ev.severity || "info").toUpperCase())}</span> ${esc(ev.message)}</li>`).join("")}
+                        </ul>
+                    </div>
+                    <div class="result-section">
+                        <h3>Orchestrated Agents Executed</h3>
+                        <div class="tool-pill-row">${toolBadges}</div>
+                    </div>
                 </div>
-            `
-            : "";
+            </details>
+        `;
+    }
+
+    function renderReport(data) {
+        if (!resultPanel) return;
+        const score =
+            data.manipulation_score !== null && data.manipulation_score !== undefined
+                ? Number(data.manipulation_score)
+                : null;
+        const scorePct = score !== null ? Math.round(score * 100) : null;
+        const badgeCls = categoryClass(data.assessment_category);
+        const isUnsuitableAudio =
+            data.media_type === "audio" &&
+            data.quality_assessment &&
+            data.quality_assessment.speech_suitable === false;
+
+        const whyLines =
+            Array.isArray(data.why_result_given) && data.why_result_given.length
+                ? data.why_result_given
+                : [data.assessment_rationale || data.summary_explanation || "Result generated from available local detector output."];
+
+        const whatItMeans = data.what_it_means || data.assessment_rationale || data.summary_explanation || "";
+        const whatNext = data.what_to_do_next || data.recommended_action || "";
+        const scoreRepresents = data.score_represents || "";
+        const reliabilityStatus =
+            data.reliability_status || "Limited (uncalibrated model score — no statistical confidence guarantee)";
+
+        const scoreLabel =
+            data.media_type === "video"
+                ? "Visual Frames Model Score (Uncalibrated)"
+                : isUnsuitableAudio
+                    ? "Raw Out-of-Distribution Score (Withheld)"
+                    : "Uncalibrated Model Score";
 
         const pdfBtnHtml = data.id
             ? `<button type="button" class="secondary-button media-pdf-btn" data-report-id="${esc(data.id)}">⬇ Download PDF Report (#${esc(data.id)})</button>`
@@ -276,72 +445,64 @@
                         <small class="muted-note">
                             ${esc((data.media_type || "").toUpperCase())} •
                             ${formatBytes(data.file_size_bytes || 0)} •
-                            ${Number(data.processing_time_ms || 0)} ms •
-                            Temp file deleted: ${data.temp_file_deleted ? "Yes" : "No"}
+                            Temp upload deleted: ${data.temp_file_deleted ? "Yes" : "No"}
                         </small>
                     </div>
-                    <span class="assessment-badge ${badgeCls}">${esc(data.assessment_category || "Unknown")}</span>
+                    <span class="assessment-badge ${badgeCls}">${esc(data.assessment_category || "Inconclusive – unable to determine reliably.")}</span>
                 </div>
 
+                <!-- SCORE BAR & HONEST CALIBRATION EXPLANATION -->
                 <div class="media-score-card">
-                    <div class="media-score-header">
-                        <strong>Uncalibrated Manipulation Score</strong>
-                        <span>${score !== null ? `${score.toFixed(3)} / 1.000` : "Unavailable"}</span>
+                    <div class="plain-score-row">
+                        <div>
+                            <strong>${esc(scoreLabel)}</strong>
+                            <div><span class="reliability-pill">${esc(reliabilityStatus)}</span></div>
+                        </div>
+                        <span class="plain-score-pct ${badgeCls}">${scorePct !== null ? `${scorePct}%` : "N/A"}</span>
                     </div>
                     ${
                         scorePct !== null
-                            ? `<div class="score-meter"><div class="score-meter-fill ${badgeCls}" style="width:${scorePct}%"></div></div>`
+                            ? `
+                                <div class="score-meter"><div class="score-meter-fill ${badgeCls}" style="width:${scorePct}%"></div></div>
+                                <div class="score-scale-labels">
+                                    <span>0% • Closer to genuine patterns</span>
+                                    <span>36–64% • Uncertain</span>
+                                    <span>100% • Closer to manipulated patterns</span>
+                                </div>
+                            `
                             : ""
                     }
-                    <small class="muted-note">${esc(data.confidence_note || "")}</small>
+                    ${scoreRepresents ? `<p class="plain-score-explainer"><strong>What this score represents:</strong> ${esc(scoreRepresents)}</p>` : ""}
+                    <p class="plain-score-explainer">
+                        <strong>Is this a probability of being fake?</strong> No — this is an <strong>uncalibrated model score</strong>, not a statistically validated probability or confidence estimate.
+                    </p>
                 </div>
 
-                <div class="result-section">
-                    <h3>🔎 Explanation</h3>
-                    <p>${esc(data.assessment_rationale || data.summary_explanation || "")}</p>
+                <!-- SEPARATE MODALITY DISCLOSURE / VIDEO VISUAL + AUDIO CARDS -->
+                ${data.video_disclosure ? `<div class="modality-disclosure"><strong>Video Check Disclosure:</strong> ${esc(data.video_disclosure)}</div>` : ""}
+                ${renderModalityCards(data)}
+                ${data.identity_disclaimer ? `<div class="modality-disclosure"><strong>Speaker Identity Notice:</strong> ${esc(data.identity_disclaimer)}</div>` : ""}
+
+                <!-- PLAIN-ENGLISH 3-PART SUMMARY -->
+                <div class="plain-summary-card">
+                    <h3>What does this result mean?</h3>
+                    <p>${esc(whatItMeans)}</p>
                 </div>
 
-                ${heatmapHtml}
-
-                ${
-                    detectorRows
-                        ? `<div class="result-section"><h3>🧠 Individual Detector Scores</h3>${detectorRows}</div>`
-                        : ""
-                }
-
-                ${
-                    contradictions.length
-                        ? `<div class="result-section warning-box"><h3>⚠ Contradictions Detected</h3><ul>${contradictions.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>`
-                        : ""
-                }
-
-                ${
-                    warnings.length
-                        ? `<div class="result-section warning-box"><h3>📉 Quality Warnings</h3><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>`
-                        : ""
-                }
-
-                <div class="result-section">
-                    <h3>📋 Evidence &amp; Limitations</h3>
-                    <ul class="evidence-list">
-                        ${evidence
-                            .map(
-                                (ev) =>
-                                    `<li><span class="ev-tag ev-${esc(ev.severity || "info")}">${esc((ev.severity || "info").toUpperCase())}</span> ${esc(ev.message)}</li>`
-                            )
-                            .join("")}
+                <div class="plain-summary-card">
+                    <h3>Why did SecureX give this result?</h3>
+                    <ul class="plain-why-list">
+                        ${whyLines.map((line) => `<li>${esc(line)}</li>`).join("")}
                     </ul>
                 </div>
 
-                <div class="result-section">
-                    <h3>⚙ Orchestrated Agents Executed</h3>
-                    <div class="tool-pill-row">${toolBadges}</div>
+                <div class="plain-summary-card plain-next-card">
+                    <h3>What should you do next?</h3>
+                    <p>${esc(whatNext)}</p>
                 </div>
 
-                <div class="result-section">
-                    <h3>🛡 Recommended Action</h3>
-                    <p>${esc(data.recommended_action || "")}</p>
-                </div>
+                <!-- EXPANDABLE TECHNICAL DETAILS -->
+                ${renderTechnicalDetails(data)}
 
                 <div class="media-report-actions">
                     ${pdfBtnHtml}
@@ -419,7 +580,7 @@
         xhr.upload.onprogress = (evt) => {
             if (evt.lengthComputable) {
                 const pct = Math.round((evt.loaded / evt.total) * 45);
-                setProgress(pct, `Uploading... ${pct * 2 > 100 ? 100 : pct * 2}%`);
+                setProgress(pct, `Uploading... ${Math.min(100, pct * 2)}%`);
             }
         };
 
@@ -499,7 +660,7 @@
                             <small>
                                 ${esc((it.media_type || "").toUpperCase())} •
                                 ${esc(it.assessment_category)} •
-                                Score: ${it.manipulation_score !== null && it.manipulation_score !== undefined ? Number(it.manipulation_score).toFixed(3) : "N/A"} •
+                                Score: ${it.manipulation_score !== null && it.manipulation_score !== undefined ? Math.round(Number(it.manipulation_score) * 100) + "% (uncalibrated)" : "N/A"} •
                                 ${esc(it.created_at ? new Date(it.created_at).toLocaleString() : "")}
                             </small>
                         </div>
@@ -561,7 +722,6 @@
     if (refreshStatusBtn) refreshStatusBtn.addEventListener("click", loadModelStatus);
     if (refreshHistoryBtn) refreshHistoryBtn.addEventListener("click", loadMediaHistory);
 
-    // Load status & history whenever user opens the Media Authenticity page
     document
         .querySelectorAll('[data-page="media"], [data-page-target="media"]')
         .forEach((el) => {

@@ -1,127 +1,145 @@
-# SecureX Final Verification, Benchmark & Test Results (PS-CYBER-02)
+# SecureX Final Verification, Disjoint Accuracy Audit & Presentation Report (PS-CYBER-02)
 
 Date: 2026-12-22
 Environment: Windows 11 • Intel Core i5-1334U • 16,028 MB RAM • Intel Iris Xe (CPU-only, `torch==2.16.0+cpu`) • Python 3.13.7 (`.\venv`) • PostgreSQL 18 • Google Chrome (headless CDP)
 
 ---
 
-## 1. Resolution of Earlier Test-Count Inconsistency
-- Earlier output reported **`11 passed`** because `test_securex_suite.py` imported `from database import test_database_connection`, so pytest's `test_*` discovery executed that helper function directly as an 11th test (with a `PytestReturnNotNoneWarning`).
-- Fixed by aliasing it as `from database import test_database_connection as check_db_connection`.
-- Final pytest collection is **`10 items`**, all **`10 passed, 0 failed, 0 skipped`**.
-- **Important**: The legacy standalone script `backend/test_detector.py` still fails **3/10** assertions against its legacy expected labels/thresholds (`7/10 passed, 3/10 failed`). Those 3 mismatches are reported openly below and were intentionally not masked because original `detector.py` rule weights were preserved.
+## 1. Plain-English Result Presentation Upgrade
+
+Updated `backend/media_engine/evidence_agent.py`, `backend/media_routes.py`, `backend/media_engine/report_pdf.py`, `frontend/media.js`, and `frontend/style.css` without removing any existing SecureX features or changing PostgreSQL records:
+
+- **Three clear user-facing categories**:
+  1. `Possible AI-generated or manipulated media.`
+  2. `No strong signs of manipulation detected.`
+  3. `Inconclusive – unable to determine reliably.` *(also used when a model is unavailable, media quality is low, or audio is non-speech)*
+- **Primary plain-English 3-part report** under every result:
+  - *What does this result mean?*
+  - *Why did SecureX give this result?* *(built strictly from actual detector, face-crop, frame, audio-suitability, quality, and metadata outputs — never invented)*
+  - *What should you do next?*
+- **Percentage bar with honest score explanation**: explains what the score represents and states explicitly that it is an **uncalibrated model score**, NOT a calibrated probability of being fake, with no invented confidence percentage.
+- **Separate modality reporting**:
+  - **Image**: explains portrait manipulation scope vs general AI-generated images.
+  - **Audio**: displays synthetic-speech findings and explicit **Speaker Identity Notice** (cannot verify who is speaking).
+  - **Video**: displays **Visual Analysis (Sampled Frames Only)** and **Audio Analysis (Extracted Track)** in separate cards (never averaged together) plus explicit **Video Check Disclosure**.
+- **Expandable "Technical Details" `<details>` section** (collapsed by default): holds raw softmax scores, model ID/version, SHA-256 hash, sampled frame table, audio segment table, genuine PyTorch gradient saliency overlay, quality/acoustic metrics, structured evidence log, and executed orchestration agents.
+- **Rounding consistency fix**: replaced Python banker's rounding with half-up rounding (`math.floor(score * 100 + 0.5)`) so `0.585` displays consistently as `59%` across both backend summaries, PDF reports, and JavaScript cards.
 
 ---
 
-## 2. Complete Executed Test Suite Results
+## 2. Automated Test Suite Results (Exact Counts)
 
 | Test Suite / Command | Collected / Cases | Passed | Failed | Skipped | Status | Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
-| `..\venv\Scripts\pytest.exe test_securex_suite.py -v --tb=short` | 10 | 10 | 0 | 0 | **PASS** | 21.63s; 1 deprecation warning from `anyio` plugin. Covers root/DB health, Privacy Gate, detector 0–100 clamping, `ask_ollama()` compat, magic-byte file security & cleanup, missing-model unavailable handling, `/media/model-status`, auth enforcement, PDF export, end-to-end image & non-speech audio gate, and multi-user record ownership isolation. |
-| `..\venv\Scripts\python.exe test_privacy.py` | 6 | 6 | 0 | 0 | **PASS** | Fixed `UPI_PATTERN` trailing dot bug, `CARD_PATTERN` before Aadhaar order, and added `detection_count`. |
-| `..\venv\Scripts\python.exe test_awareness.py` | 5 | 5 | 0 | 0 | **PASS** | Channel aggregation rules verified; non-critical events ignored. |
-| `..\venv\Scripts\python.exe test_detector.py` | 10 | 7 | 3 | 0 | **PARTIAL (7/10)** | Mismatches: `Account verification` (100/CRITICAL vs MEDIUM), `Crypto scam` (46/MEDIUM vs HIGH/CRITICAL), `Friend money request` (60/HIGH, `Social Engineering Scam` vs `Social Engineering`). Score clamping to 0–100 works. |
-| `..\venv\Scripts\python.exe test_nlp.py` | 5 | 5 | 0 | 0 | **PASS** | Legacy `ask_ollama()` completes locally without Ollama (`detector_only` for `input_type="text"`). |
-| `node --check frontend\script.js; node --check frontend\media.js` | 2 | 2 | 0 | 0 | **PASS** | Clean JS syntax. |
+| `..\venv\Scripts\pytest.exe test_securex_suite.py -v --tb=short` | 11 | 11 | 0 | 0 | **PASS** | 15.86s; 1 deprecation warning (`anyio` plugin). Includes plain-English fields, `score_type="uncalibrated_model_score"`, `reliable_confidence_available=False`, `model_unavailable -> Inconclusive`, pure-sine non-speech gate, magic-byte upload security, PDF export, and cross-user ownership isolation (`404`). |
+| `..\venv\Scripts\python.exe test_privacy.py` *(unchanged since prior verified run)* | 6 | 6 | 0 | 0 | **PASS** | Email/phone, OTP, UPI trailing-dot fix, card-before-Aadhaar fix, multi-PII. |
+| `..\venv\Scripts\python.exe test_awareness.py` *(unchanged since prior verified run)* | 5 | 5 | 0 | 0 | **PASS** | Channel aggregation rules verified; non-critical events ignored. |
+| `..\venv\Scripts\python.exe test_detector.py` *(unchanged since prior verified run)* | 10 | 7 | 3 | 0 | **PARTIAL (7/10)** | Legacy rule-weight expectation mismatches preserved intentionally (*Account verification*, *Crypto scam*, *Friend money request*). Scores clamped 0–100. |
+| `..\venv\Scripts\python.exe test_nlp.py` *(unchanged since prior verified run)* | 5 | 5 | 0 | 0 | **PASS** | Local fallback runs without Ollama. |
+| `node --check frontend\script.js; node --check frontend\media.js` | 2 | 2 | 0 | 0 | **PASS** | Clean JS syntax after presentation update. |
 
 ---
 
-## 3. Non-Speech Audio Quality & Speech-Suitability Gate Verification
+## 3. Before-and-After Improvements Summary
 
-Added spectral/temporal suitability checks in `backend/media_engine/quality_agent.py` (top-3 bin energy ratio, spectral flatness, RMS modulation CV, ZCR std, 100–4000 Hz speech-band energy ratio, spectral bandwidth, duration >= 1.0s, silence/quiet gate) and enforced them in `backend/media_engine/evidence_agent.py` for both standalone audio and video audio tracks.
-
-| Probe Recording | `speech_suitable` | Raw Uncalibrated Model Score | Final Category | Result |
-| :--- | :--- | ---: | :--- | :--- |
-| `sine_tone_3s.wav` | `False` | `1.000` (withheld) | **Inconclusive** | **PASS** — no longer misclassified as voice cloning |
-| `white_noise_3s.wav` | `False` | `0.0001` (withheld) | **Inconclusive** | **PASS** |
-| `silence_3s.wav` | `False` | `0.000` (withheld) | **Inconclusive** | **PASS** |
-| `short_0.5s.wav` | `False` | `0.000` (withheld) | **Inconclusive** | **PASS** |
-| 12 real/fake speech WAVs (`garystafford/deepfake-audio-detection`) | `True` (12/12) | 0.000–1.000 | Scored normally | **PASS** — zero false rejections of real speech |
+| Issue Discovered | Before | After (Verified) | Why It Matters |
+| :--- | :--- | :--- | :--- |
+| **Upstream image `config.json` label swap** (`prithivMLmods/Deep-Fake-Detector-v2-Model`) | `Hemg n=12`: Acc `0.083`, ROC-AUC `0.0278`, FPR `1.000` | Verified `id2label_override = {0: 'Deepfake', 1: 'Realism'}` → Held-out `Hemg test n=50`: Acc **`0.920`**, ROC-AUC **`0.9696`**, FPR **`0.040`** | Eliminated completely inverted Real/Fake predictions. |
+| **Non-speech audio misclassified as voice cloning** | 3s sine tone raw score `1.0` → reported as fake | Acoustic speech-suitability gate (`quality_agent.py`) → **`Inconclusive – unable to determine reliably.`** | Prevents falsely alarming users on tones, noise, silence, or very short clips. |
+| **Uncalibrated score & rounding clarity** | Technical jargon shown directly; `round(0.585*100)` showed `58%` in card vs `59%` in header | Plain-English 3-part report, uncalibrated-score disclosure, expandable Technical Details, half-up rounding (`59%` everywhere) | Ordinary users clearly see what is known, what is uncertain, and what to do next. |
 
 ---
 
-## 4. Labelled Real/Fake Model Benchmark Results (Small Public Subsets)
+## 4. Disjoint Validation / Test / External-Test Accuracy Audit
 
-> **Statistical Caveat**: These subsets are small (`n=12` images, `n=17` cross-dataset images, `n=12` audio clips, `n=6` videos) and are **NOT** large-scale statistically definitive benchmarks. Scores are uncalibrated softmax outputs evaluated at threshold `0.50`.
+Splits were strictly disjoint (no overlap between validation and test; audio split by speaker/recording source ID; images split by distant non-overlapping row offsets + completely separate external dataset; videos split by actor IDs + external dataset). Thresholds were **not** tuned on the final test or external sets.
 
-### 4a. Critical Finding & Fix — Image Model Inverted `config.json` Labels
-- Upstream `prithivMLmods/Deep-Fake-Detector-v2-Model` declares `id2label = {0: 'Realism', 1: 'Deepfake'}`.
-- On `Hemg/deepfake-and-real-images` (`n=12`: 6 real, 6 fake), raw upstream labels produced **accuracy `0.083`, ROC-AUC `0.0278`, FPR `1.000`**.
-- Visual inspection of `hemg_0_fake.png`, `hemg_150001_real.png`, and `unidata_real_imgs/3.jpg` confirmed the checkpoint logits are inverted.
-- Applying verified `id2label_override = {0: 'Deepfake', 1: 'Realism'}` in `backend/media_engine/config.py` + `image_agent.py` raised cross-dataset accuracy (`n=17`: 11 real + 6 fake across Hemg + UniDataPro) to **`0.8824` (ROC-AUC `0.9394`)**.
+### 4a. Image Detection (`prithivMLmods/Deep-Fake-Detector-v2-Model`, after verified label override)
 
-### 4b. Image Robustness Benchmark (`Hemg/deepfake-and-real-images`, `n=12`: 6 real, 6 fake, after override)
-| Condition | Accuracy | Precision | Recall | F1 | FPR | FNR | ROC-AUC | EER | Avg Time (ms) | Confusion (TN/FP/FN/TP) |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
-| `original` | 0.9167 | 1.0000 | 0.8333 | 0.9091 | 0.0000 | 0.1667 | 0.9722 | 0.1667 | 2,756 (incl. cold load) | 6 / 0 / 1 / 5 |
-| `jpeg_q40` | 0.9167 | 1.0000 | 0.8333 | 0.9091 | 0.0000 | 0.1667 | 0.9722 | 0.1667 | 322 | 6 / 0 / 1 / 5 |
-| `resized_160` | 0.9167 | 1.0000 | 0.8333 | 0.9091 | 0.0000 | 0.1667 | 0.9444 | 0.0833 | 296 | 6 / 0 / 1 / 5 |
-| `blurred` (r=1.5) | 0.6667 | 1.0000 | 0.3333 | 0.5000 | 0.0000 | 0.6667 | 0.9444 | 0.0833 | 326 | 6 / 0 / 4 / 2 |
-| `center_crop_75` | 0.9167 | 0.8571 | 1.0000 | 0.9231 | 0.1667 | 0.0000 | 1.0000 | 0.0000 | 298 | 5 / 1 / 0 / 6 |
+| Split | `n` (Real/Fake) | Threshold | Accuracy | Precision | Recall | F1 | FPR | FNR | ROC-AUC | Brier (uncal) | ECE (uncal) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `val` (Hemg portraits) | 50 (25/25) | 0.50 | 0.9400 | 0.9231 | 0.9600 | 0.9412 | 0.0800 | 0.0400 | 0.9872 | 0.0661 | 0.1477 |
+| `test` (Hemg portraits) | 50 (25/25) | 0.50 | 0.9200 | 0.9565 | 0.8800 | 0.9167 | 0.0400 | 0.1200 | 0.9696 | 0.0753 | 0.0922 |
+| `external_aigen` (AiArtData vs RealArt) | 50 (25/25) | 0.50 | 0.5000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 1.0000 | 0.9856 | 0.1985 | 0.3412 |
 
-### 4c. Audio Robustness Benchmark (`garystafford/deepfake-audio-detection`, CC-BY-4.0, `n=12`: 6 real, 6 fake)
-| Condition | Accuracy | Precision | Recall | F1 | FPR | FNR | ROC-AUC | EER | Avg Time (ms) | Confusion (TN/FP/FN/TP) |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
-| `original` | 0.7500 | 0.8000 | 0.6667 | 0.7273 | 0.1667 | 0.3333 | 0.8333 | 0.3333 | 3,946 (incl. cold load) | 5 / 1 / 2 / 4 |
-| `gaussian_noise_20db` | 0.5000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 1.0000 | 0.5000 | 0.5000 | 566 | 6 / 0 / 6 / 0 |
-| `low_volume` | 0.7500 | 0.8000 | 0.6667 | 0.7273 | 0.1667 | 0.3333 | 0.8333 | 0.3333 | 602 | 5 / 1 / 2 / 4 |
-| `resampled_8khz` | 0.7500 | 0.6667 | 1.0000 | 0.8000 | 0.5000 | 0.0000 | 0.9583 | 0.1667 | 618 | 3 / 3 / 0 / 6 |
+- **Selective (`Inconclusive` band 0.35–0.65)**:
+  - `val`: coverage `0.92`, decided accuracy **`0.9565`** (`4` abstained).
+  - `test`: coverage `0.98`, decided accuracy **`0.9184`** (`1` abstained).
+  - `external_aigen`: coverage `0.56`, decided accuracy `0.8571` (`22` abstained — **caught 22/25 out-of-domain AI artworks as uncertain instead of confidently calling them Real!**).
+- **Why `external_aigen` had `AUC=0.9856` but `recall=0.000` at 0.50**:
+  - `RealArt` (`n=25`) scores: min `0.0861`, median `0.1649`, max `0.3688`, mean `0.1730`.
+  - `AiArtData` (`n=25`) scores: min `0.2375`, median `0.4141`, max `0.4758`, mean `0.4001`.
+  - This proves strong **domain score shift** on non-portrait AI artwork: the model separates them well by rank, yet shifts all scores below `0.50`. Therefore SecureX **must** disclose portrait scope and keep the score uncalibrated.
+- **Image Robustness on held-out `test` split (`n=50`)**:
+  - `original`: acc `0.92`, prec `0.9565`, rec `0.88`, F1 `0.9167`, FPR `0.04`, FNR `0.12`, AUC `0.9696`
+  - `jpeg_q40`: acc `0.92`, prec `0.9565`, rec `0.88`, F1 `0.9167`, FPR `0.04`, FNR `0.12`, AUC `0.9632`
+  - `resized_160`: acc `0.90`, prec `0.9545`, rec `0.84`, F1 `0.8936`, FPR `0.04`, FNR `0.16`, AUC `0.9648`
+  - `blurred_r1.5`: acc `0.84`, prec `0.9474`, rec `0.72`, F1 `0.8182`, FPR `0.04`, FNR `0.28`, AUC `0.8912`
 
-**Key Audio Limitation**: Additive Gaussian noise (`20 dB`) caused complete recall collapse (`0.000`). Narrowband 8 kHz resampling raised false positives on real clips (`FPR = 0.500`).
+### 4b. Audio Detection (`mo-thecreator/Deepfake-audio-detection`)
 
-### 4d. Video Frame-Based Evaluation (`n=6`: 2 real Celeb-DF v2, 2 fake Celeb-DF v2, 2 fake UniDataPro)
-| File | True Label | Has Audio | Visual Mean Score | Audio Score | Final Category | Time (ms) |
-| :--- | :--- | :--- | ---: | ---: | :--- | ---: |
-| `id0_0000.mp4` | real | False | 0.1755 | `null` | No strong manipulation indicators detected | 7,093 |
-| `id0_0001.mp4` | real | False | 0.1525 | `null` | No strong manipulation indicators detected | 4,513 |
-| `id0_id16_0000.mp4` | fake | False | 0.1765 | `null` | No strong manipulation indicators detected (**missed**) | 4,500 |
-| `id0_id16_0001.mp4` | fake | False | 0.1472 | `null` | No strong manipulation indicators detected (**missed**) | 5,198 |
-| `unidata_3.mp4` | fake | True | 0.1911 | 0.0013 (withheld: non-speech) | Inconclusive | 6,911 |
-| `unidata_4.mp4` | fake | True | 0.5850 (max `0.8702`, 4/10 > 0.65) | 1.0000 (withheld: non-speech) | Inconclusive | 6,497 |
+| Split | `n` (Real/Fake) | Accuracy | Precision | Recall | F1 | FPR | FNR | ROC-AUC | EER | Brier (uncal) | ECE (uncal) | Speech Gate Passed |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `val` (garystafford CC-BY-4.0) | 40 (20/20) | 0.7750 | 0.7895 | 0.7500 | 0.7692 | 0.2000 | 0.2500 | 0.7987 | 0.1750 | 0.2025 | 0.2328 | 40/40 |
+| `test` (speaker-disjoint) | 40 (20/20) | 0.6750 | 0.6400 | 0.8000 | 0.7111 | 0.4500 | 0.2000 | 0.6438 | 0.3250 | 0.3479 | 0.3736 | 40/40 |
+| `external` (UniDataPro UK) | 12 (6/6) | 0.3333 | 0.0000 | 0.0000 | 0.0000 | 0.3333 | 1.0000 | 0.0000 | 1.0000 | 0.6041 | 0.7009 | 12/12 |
 
-**Key Video Limitation**: The frame-based ViT detector **missed both Celeb-DF v2 face-swap videos** (`0.1765`, `0.1472`), showing a general image deepfake model is **not** a reliable standalone detector for high-realism video face-swaps without dedicated face-swap/temporal modeling. On `unidata_4.mp4`, the system correctly withheld the non-speech audio score (`1.0`) and flagged 4 high-scoring visual frames (`max 0.8702`) as a contradiction.
+- **Fake recall by synthesis generator at threshold 0.50 (`test` split)**: `el` (0.750, n=4), `hg` (0.667, n=3), `hu` (0.667, n=3), `lv` (0.667, n=3), `po` (1.000, n=3), `sp` (1.000, n=4).
+- **Audio Robustness on held-out `test` split (`n=40`)**:
+  - `original`: acc `0.675`, rec `0.80`, FPR `0.45`, AUC `0.6438`, EER `0.325`
+  - `low_volume`: acc `0.675`, rec `0.80`, FPR `0.45`, AUC `0.6438`, EER `0.325`
+  - `gaussian_noise_20db`: acc `0.475`, prec `0.00`, rec `0.00`, F1 `0.00`, FPR `0.05`, FNR `1.00`, AUC `0.375`, EER `0.625` *(complete recall collapse under noise)*
+  - `resampled_8khz`: acc `0.475`, prec `0.4857`, rec `0.85`, F1 `0.6182`, FPR `0.90`, FNR `0.15`, AUC `0.4762`, EER `0.475` *(severe false-positive spike on telephone-band real speech)*
+- **Critical honesty finding**: On the external `UniDataPro` UK voice dataset (`n=12`), the checkpoint completely inverted/failed (`AUC=0.000`, `recall=0.000`, `ECE=0.7009`). This model **cannot** be treated as universally reliable across unseen accents, codecs, or voice-cloning pipelines.
 
----
+### 4c. Video Frame-Based Evaluation (`n=16`: 6 Celeb-DF v2 real, 6 Celeb-DF v2 fake, 4 UniDataPro fake)
 
-## 5. Live Google Chrome CDP Browser Walkthrough (`:5500` + `:8000`)
+| Aggregation (threshold 0.50) | `n` (Real/Fake) | Accuracy | Precision | Recall | F1 | FPR | FNR | ROC-AUC | EER | Confusion (TN/FP/FN/TP) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `mean_vis` (sampled frames mean) | 16 (6/10) | 0.4375 | 1.0000 | 0.1000 | 0.1818 | 0.0000 | 0.9000 | 0.8167 | 0.1333 | 6 / 0 / 9 / 1 |
+| `p75_vis` (75th percentile frame) | 16 (6/10) | 0.5000 | 1.0000 | 0.2000 | 0.3333 | 0.0000 | 0.8000 | 0.6417 | 0.4500 | 6 / 0 / 8 / 2 |
+| `max_vis` (single max frame) | 16 (6/10) | 0.5000 | 1.0000 | 0.2000 | 0.3333 | 0.0000 | 0.8000 | 0.4667 | 0.6833 | 6 / 0 / 8 / 2 |
 
-All **14/14** interactive browser steps passed with **0 page exceptions** and **0 unexpected failed requests** (only intentional `401 /auth/login`, intentional `400` spoofed-image rejection, and benign `404 /favicon.ico`):
-1. Login screen renders cleanly.
-2. Invalid password shows error message `"Incorrect password."` (HTTP 401).
-3. Authenticated Home dashboard & awareness badge load (`awarenessCount=4`).
-4. URL risk analysis (`http://sbi-secure-kyc-update.example.com/verify`) → `CRITICAL / 100%`.
-5. Message risk analysis + Privacy Gate (`OTP 483921`, `victim@example.com` redacted) → `MEDIUM / 54%`.
-6. Email risk analysis (`https://bit.ly/reset-now`) → `HIGH / 74%`.
-7. Media Authenticity model-status bar: `● Image ViT: Ready (CPU)`, `● Audio Wav2Vec2: Ready (CPU)`, `● Video + FFmpeg: Ready (Frame-Based)`, `○ C2PA Header Check Only`, `PyTorch 2.16.0+cpu (CPU)`.
-8. Image upload (`hemg_0_fake.png`) → `Potentially manipulated`, score `0.901 / 1.000`, gradient saliency heatmap rendered, 4 agents executed.
-9. Audio upload (`el_0001_c_part_002.wav`) → `Potentially manipulated`, score `1.000 / 1.000`, 4 agents executed.
-10. Video upload (`unidata_4.mp4`) → `Inconclusive`, score `0.585 / 1.000`, gradient saliency heatmap rendered, 4 agents executed.
-11. Media history list rendered `3` PostgreSQL records.
-12. Browser PDF report download (`GET /media/history/{id}/report.pdf`) → HTTP `200`, `application/pdf`, `5,303 bytes`, valid `%PDF`.
-13. Invalid/spoofed file upload toast: `"File content does not match a valid image format (detected: unknown)."`.
-14. Community Awareness page rendered `4` PostgreSQL cards.
-
-After cleanup of walkthrough probe rows, original PostgreSQL records were verified intact: **`users=2, analyses=70, awareness_patterns=4, media_analyses=0`**.
+- **Real Celeb-DF v2 (`n=6`, no audio)**: mean visual scores ranged `0.1152–0.1800`.
+- **Fake Celeb-DF v2 (`n=6`, no audio)**: mean visual scores ranged `0.1765–0.1840` (**all 6 missed** at threshold 0.50).
+- **Fake UniDataPro (`n=4`, audio present)**: all 4 failed speech-suitability on their audio tracks (`audio_suitable=False`, so audio scores were safely withheld). Visual means: `1.mp4=0.101`, `2.mp4=0.3825`, `3.mp4=0.1911`, `4.mp4=0.585` (`4/10` frames > `0.65`, `max=0.8702`).
+- **Haar Cascade finding**: OpenCV's frontal Haar Cascade detected `0` usable face crops on all 16 tested MP4s (`face_crop_mean=None`), explaining why subtle face-swap blending boundaries were missed.
 
 ---
 
-## 6. CPU & RAM Usage on Target Laptop (16 GB RAM, Intel i5-1334U, CPU-only)
-Measured directly on the live `uvicorn` worker process (`PID 7508`) and Python `tracemalloc`:
-- **Idle backend (before AI models loaded)**: **268.8 MB** working set (`CPU_IDLE_S = 5.69 s`)
-- **Loaded backend (ViT + Wav2Vec2 loaded, after Image + Audio + Video inference)**: **1,367.1 MB** working set, **1,695.2 MB peak working set** (`CPU_TOTAL_S = 53.39 s` cumulative across startup + all 3 inferences)
-- **System RAM snapshot**: `16,028 MB` total, `3,487 MB` free
-- **Component allocation peaks (`tracemalloc`)**: Image ViT load ~`494.7 MB`; Audio Wav2Vec2 load ~`550.2 MB`
-- **Model disk cache**: `688.1 MB` total (`327.3 MB` ViT + `360.8 MB` Wav2Vec2)
-- **Warm single-item latency**: Image ~`300 ms`, Audio ~`570–620 ms`, Video ~`4.5–7.1 s` (6–12 sampled frames + optional FFmpeg audio extraction)
-- **Stability note**: Sequential `_INFERENCE_LOCK` keeps peak RAM well under `1.7 GB` (~10.6% of system RAM) and prevents concurrent CPU/RAM spikes.
+## 5. Live Google Chrome CDP Walkthrough (v2 Plain-English UI)
+
+Verified against live FastAPI (`:8000`) and frontend (`:5500`): **11/11 checks passed**, **0 page exceptions**, **0 unexpected failed requests** (only intentional `401 /auth/login`, `400` spoofed image rejection, and `404 /favicon.ico`):
+1. Login invalid password error handled cleanly.
+2. Home dashboard loaded (`awarenessCount=4`).
+3. Preserved URL (`CRITICAL / 100%`), message + Privacy Gate (`OTP` redacted, `MEDIUM / 54%`), email (`HIGH / 73%`).
+4. Model status bar live: `Image ViT: Ready (CPU)`, `Audio Wav2Vec2: Ready (CPU)`, `Video + FFmpeg: Ready (Frame-Based)`, `C2PA Header Check Only`, `PyTorch 2.16.0+cpu`.
+5. Image (`hemg_test_50000_fake.png`): `Possible AI-generated or manipulated media.`, `87%`, plain-English 3-part summary, uncalibrated disclosure, Technical Details collapsed by default.
+6. Audio speech (`el_0001_c_part_002.wav`): `Possible AI-generated or manipulated media.`, `100%`, Speaker Identity Notice shown.
+7. Non-speech audio tone (`sine_tone_3s.wav`): `Inconclusive – unable to determine reliably.` (withheld raw `2%` out-of-distribution score).
+8. Video (`4.mp4`): `Inconclusive – unable to determine reliably.`, `59%` visual frames score, **2 separate Visual/Audio cards**, Video Check Disclosure shown, expandable Technical Details verified.
+9. Media history populated (`4` records) + PDF download (`HTTP 200`, `application/pdf`, `6,917 bytes`, `%PDF`).
+10. Spoofed image upload toast: `"File content does not match a valid image format (detected: unknown)."`.
+11. Community Awareness page intact (`4` DB cards).
+
+Walkthrough cleanup deleted **only** the newly inserted probe rows (`analyses=3` and the 4 temporary browser-test media IDs) and preserved all existing PostgreSQL records untouched (`users=2, analyses=80, awareness_patterns=4, media_analyses=2`).
+
+---
+
+## 6. CPU & RAM Usage (16 GB RAM, Intel i5-1334U, CPU-only)
+From live `uvicorn` worker (`PID 7508`, `16,028 MB` total RAM):
+- **Idle backend**: `268.8 MB` RSS
+- **Loaded (ViT + Wav2Vec2, after Image + Audio + Video)**: `1,367.1 MB` RSS, **`1,695.2 MB` peak RSS** (~10.6% of system RAM)
+- **Model disk cache**: `688.1 MB` (`327.3 MB` ViT + `360.8 MB` Wav2Vec2)
+- **Warm latency**: Image ~`300 ms`, Audio ~`566–618 ms`, Video ~`4.5–7.1 s`
+- Sequential `_INFERENCE_LOCK` prevents concurrent RAM spikes on CPU.
 
 ---
 
 ## 7. Honest Feature Status Matrix
 
-| Category | Features |
+| Status | Features |
 | :--- | :--- |
-| **Implemented & Successfully Tested** | FastAPI + PostgreSQL 18 integration (additive migration preserving existing rows); bcrypt/JWT auth & multi-user record ownership isolation; Privacy Gate (`privacy_engine.py` with UPI/card fixes); URL/message/email threat analysis (`detector.py` clamped 0–100 + local `.joblib` models); anonymous Community Awareness; magic-byte/size/UUID upload security & guaranteed temp-file deletion; Agentic sequential orchestrator; Image ViT inference with verified `id2label_override` & real gradient saliency overlay; Audio Wav2Vec2 inference with speech-suitability gate; Frame-based Video pipeline + bundled FFmpeg audio extraction; ReportLab PDF export; Media Authenticity web UI verified in real Chrome. |
-| **Benchmark-Validated (Small Subsets Only)** | Image ViT on `n=12` Hemg (`acc=0.917, auc=0.972`) + `n=17` cross-dataset (`acc=0.882, auc=0.939`); Audio Wav2Vec2 on `n=12` CC-BY-4.0 speech (`acc=0.750, auc=0.833`, degrades under 20 dB noise); Video frame-based check on `n=6` MP4s (misses Celeb-DF v2 face-swaps). |
-| **Known Partial / Caveat** | Legacy `test_detector.py` is **7/10** (3/10 rule-weight expectation mismatches preserved intentionally). Scores are **uncalibrated softmax outputs**, not statistically calibrated probabilities. |
-| **Deferred / Not Implemented** | Large-scale held-out calibration & benchmarking; dedicated Celeb-DF/temporal 3D video face-swap model & neural lip-sync detector; `c2pa-python` cryptographic signature verification (header marker check only); Google Cloud Vision public-web image search; Screenshot OCR threat extraction. |
+| **Implemented & Tested** | FastAPI + PostgreSQL 18 (additive migration preserving existing rows); bcrypt/JWT auth & multi-user record ownership isolation; Privacy Gate; URL/message/email analysis (clamped 0–100 + local `.joblib`); anonymous Community Awareness; magic-byte/size/UUID upload security & temp-file deletion; sequential Agentic Orchestrator; Plain-English 3-part report + expandable Technical Details; ReportLab PDF export; Image ViT (with verified label override + real gradient saliency); Audio Wav2Vec2 (with non-speech/quality suitability gate); Frame-based Video + bundled FFmpeg audio extraction. |
+| **Evaluated on Disjoint Val/Test/External Splits (Small-to-Moderate Subsets)** | Image portraits (`test n=50`: `acc=0.920, auc=0.970`); Image out-of-domain AI art (`external n=50`: `auc=0.986, rec=0.000` at 0.50 due to score shift); Audio CC-BY-4.0 (`test n=40`: `acc=0.675, auc=0.644`; collapses under 20 dB noise & 8 kHz); Audio external (`UniDataPro n=12`: `acc=0.333, auc=0.000`); Video frame-based (`n=16`: misses all 6 Celeb-DF v2 face-swaps). |
+| **Not Supported / Deferred** | Statistical probability calibration (high ECE across domains); dedicated face-swap/temporal 3D video detector & neural lip-sync model; stronger modern face detector (MTCNN/RetinaFace) to replace Haar Cascade; `c2pa-python` cryptographic verification; Google Cloud Vision web search; Screenshot OCR. |

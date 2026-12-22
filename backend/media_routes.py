@@ -61,7 +61,11 @@ def _record_media_awareness_if_eligible(
     """
     category = report.get("assessment_category")
     score = report.get("manipulation_score")
-    if category != "Potentially manipulated" or score is None:
+    flagged_categories = {
+        "Possible AI-generated or manipulated media.",
+        "Potentially manipulated",
+    }
+    if category not in flagged_categories or score is None:
         return False
     if float(score) < MEDIA_AWARENESS_MIN_SCORE:
         return False
@@ -127,7 +131,10 @@ def _record_media_awareness_if_eligible(
         db.query(func.count(MediaAnalysis.id))
         .filter(
             MediaAnalysis.media_type == media_type,
-            MediaAnalysis.assessment_category == "Potentially manipulated",
+            MediaAnalysis.assessment_category.in_([
+                "Possible AI-generated or manipulated media.",
+                "Potentially manipulated",
+            ]),
         )
         .scalar()
         or 0
@@ -286,6 +293,19 @@ def _serialize_record(record: MediaAnalysis, include_details: bool = False) -> d
         data["quality_warnings"] = report_blob.get("quality_warnings", [])
         data["contradictions"] = report_blob.get("contradictions", [])
         data["detector_outputs"] = report_blob.get("detector_outputs", [])
+        # Plain-English report fields (safe defaults for any older stored rows)
+        data["model_unavailable"] = report_blob.get("model_unavailable", False)
+        data["what_it_means"] = report_blob.get("what_it_means") or record.summary_explanation
+        data["why_result_given"] = report_blob.get("why_result_given", [])
+        data["what_to_do_next"] = report_blob.get("what_to_do_next") or record.recommended_action
+        data["score_represents"] = report_blob.get("score_represents", "")
+        data["score_type"] = report_blob.get("score_type", "uncalibrated_model_score")
+        data["reliable_confidence_available"] = report_blob.get("reliable_confidence_available", False)
+        data["reliability_status"] = report_blob.get("reliability_status", "Limited (uncalibrated score — no statistical confidence guarantee)")
+        data["modality_summaries"] = report_blob.get("modality_summaries", {})
+        data["video_disclosure"] = report_blob.get("video_disclosure")
+        data["identity_disclaimer"] = report_blob.get("identity_disclaimer")
+        data["assessment_rationale"] = record.summary_explanation
         data["evidence_items"] = [
             {
                 "source_agent": ev.source_agent,

@@ -199,10 +199,14 @@ def test_pdf_generator_produces_valid_pdf():
         "processing_time_ms": 420,
         "primary_model_id": "test-model",
         "primary_model_version": "v1",
-        "assessment_category": "Inconclusive",
+        "assessment_category": "Inconclusive – unable to determine reliably.",
         "manipulation_score": 0.51,
+        "what_it_means": "Uncertain score.",
+        "why_result_given": ["Detector score fell in the uncertain band."],
+        "what_to_do_next": "Verify independently.",
+        "reliability_status": "Limited (uncalibrated score)",
         "summary_explanation": "Test explanation.",
-        "confidence_note": "Uncalibrated softmax score.",
+        "confidence_note": "Uncalibrated model score.",
         "quality_warnings": ["Low sharpness."],
         "evidence_items": [{"severity": "info", "source_agent": "test", "message": "ok"}],
         "tools_executed": [{"agent": "test_agent", "status": "completed", "processing_time_ms": 12}],
@@ -210,6 +214,30 @@ def test_pdf_generator_produces_valid_pdf():
     })
     assert pdf.startswith(b"%PDF")
     assert len(pdf) > 800
+
+
+def test_missing_model_report_returns_inconclusive_with_flag():
+    from media_engine.evidence_agent import EvidenceReportAgent
+
+    ea = EvidenceReportAgent()
+    rep = ea.build_report(
+        media_type="image",
+        file_info={
+            "display_filename": "x.png",
+            "sha256": "b" * 64,
+            "mime_type": "image/png",
+            "file_size_bytes": 500,
+        },
+        quality_result={"agent": "media_quality_agent", "status": "completed", "warnings": [], "quality_tier": "good", "metrics": {}},
+        provenance_result={"agent": "provenance_verification_agent", "status": "completed", "notes": [], "editing_software_hints": []},
+        primary_outputs={"image_analysis": {"agent": "image_analysis_agent", "status": "unavailable", "error": "Weights missing"}},
+        tools_executed=[],
+        total_elapsed_ms=5,
+    )
+    assert rep["model_unavailable"] is True
+    assert rep["assessment_category"] == "Inconclusive – unable to determine reliably."
+    assert rep["manipulation_score"] is None
+    assert rep["reliable_confidence_available"] is False
 
 
 # ---------------------------------------------------------
@@ -257,11 +285,15 @@ def test_end_to_end_image_and_audio_workflow_with_cleanup():
         assert img_body["temp_file_deleted"] is True
         assert img_body["score_is_calibrated"] is False
         assert img_body["assessment_category"] in {
-            "Potentially manipulated",
-            "No strong manipulation indicators detected",
-            "Inconclusive",
-            "Model unavailable",
+            "Possible AI-generated or manipulated media.",
+            "No strong signs of manipulation detected.",
+            "Inconclusive – unable to determine reliably.",
         }
+        assert img_body["what_it_means"]
+        assert isinstance(img_body["why_result_given"], list) and len(img_body["why_result_given"]) >= 1
+        assert img_body["what_to_do_next"]
+        assert img_body["score_type"] == "uncalibrated_model_score"
+        assert img_body["reliable_confidence_available"] is False
         assert len(img_body["tools_executed"]) >= 3
 
         # PDF export check
@@ -283,7 +315,8 @@ def test_end_to_end_image_and_audio_workflow_with_cleanup():
         created_ids.append(aud_body["id"])
         assert aud_body["temp_file_deleted"] is True
         assert aud_body["quality_assessment"]["speech_suitable"] is False
-        assert aud_body["assessment_category"] == "Inconclusive"
+        assert aud_body["assessment_category"] == "Inconclusive – unable to determine reliably."
+        assert aud_body["identity_disclaimer"]
 
         # Multi-user ownership isolation check (read-only on existing users)
         users = db.query(User).limit(2).all()
