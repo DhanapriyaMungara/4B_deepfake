@@ -1,0 +1,78 @@
+# =========================================================
+# SECUREX RENDER BLUEPRINT (FREE TIER ONLY — NO PAID PLANS)
+# =========================================================
+# Hosting note:
+#   Render Free web services provide 512 MB RAM and ephemeral
+#   storage. PyTorch + Hugging Face ViT/Wav2Vec2 inference
+#   requires ~735 MB - 1.4+ GB RAM and ~688 MB model cache,
+#   so this Blueprint uses backend/requirements-render.txt.
+#
+#   On Free Tier:
+#     - Auth, PostgreSQL, URL/message/email ML, Privacy Gate,
+#       Community Awareness, magic-byte upload security, temp
+#       deletion, YuNet face detection, history, and PDF export
+#       work fully.
+#     - Portrait ViT & Audio Wav2Vec2 return honest
+#       "model_unavailable" / Inconclusive status (never fake).
+#     - Non-face-image pathway preserves the temporary
+#       assumption & explicit "Not Model Verified" disclosure.
+#
+#   To enable full AI model inference on Render later, upgrade
+#   to Standard (2 GB RAM+) and switch buildCommand to use
+#   requirements.txt + setup_models.py.
+# =========================================================
+
+databases:
+  - name: securex-db
+    databaseName: securex_db
+    user: securex_user
+    plan: free
+
+services:
+  - type: web
+    name: securex-backend
+    runtime: python
+    plan: free
+    region: oregon
+    rootDir: backend
+    branch: main
+    buildCommand: >-
+      pip install --upgrade pip &&
+      pip install -r requirements-render.txt &&
+      python -c "import pathlib, urllib.request; p = pathlib.Path('models_cache/face_detection_yunet_2023mar.onnx'); p.parent.mkdir(parents=True, exist_ok=True); p.exists() or urllib.request.urlretrieve('https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx', str(p))"
+    startCommand: python migrate_db.py && uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.7"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: securex-db
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "60"
+      - key: SECUREX_CORS_ORIGINS
+        value: "https://securex-frontend.onrender.com,http://127.0.0.1:5500,http://localhost:5500"
+      - key: SECUREX_CPU_THREADS
+        value: "1"
+      - key: SECUREX_ENABLE_SDXL_MODEL
+        value: "false"
+
+  - type: web
+    name: securex-frontend
+    runtime: static
+    branch: main
+    staticPublishPath: frontend
+    autoDeploy: true
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin

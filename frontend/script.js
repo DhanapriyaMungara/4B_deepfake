@@ -76,8 +76,15 @@ const toastIcon =
    API CONFIGURATION
 ========================================================= */
 
+const _isLocalHost =
+    window.location.protocol === "file:" ||
+    window.location.hostname === "127.0.0.1" ||
+    window.location.hostname === "localhost";
+
 const API_BASE_URL =
-    "http://127.0.0.1:8000";
+    _isLocalHost
+        ? "http://127.0.0.1:8000"
+        : (window.SECUREX_API_BASE_URL || "https://securex-backend.onrender.com");
 
 const CURRENT_USER_KEY =
     "securexCurrentUser";

@@ -25,6 +25,10 @@ if not DATABASE_URL:
         "Please check your .env file."
     )
 
+# Render and some PostgreSQL hosts issue 'postgres://', which SQLAlchemy 2.0 rejects.
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
 
 # =========================================================
 # DATABASE ENGINE

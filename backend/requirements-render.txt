@@ -1,0 +1,36 @@
+# SecureX Lightweight Cloud Requirements (Render Free Tier: 512 MB RAM)
+#
+# Full local CPU AI inference (PyTorch + Transformers + Wav2Vec2 + ViT)
+# requires ~735 MB - 1.4+ GB RAM during inference, which exceeds Render Free
+# tier's 512 MB memory limit. Use backend/requirements.txt + setup_models.py
+# on local machines or paid hosting plans (2 GB+ RAM).
+#
+# NOTE: bcrypt==4.0.1 is pinned intentionally for passlib==1.7.4 compatibility.
+
+# --- Core Web & Auth ---
+fastapi==0.141.1
+uvicorn==0.52.4
+SQLAlchemy==2.0.52
+psycopg2-binary==2.9.12
+python-dotenv==1.2.3
+python-multipart==0.0.32
+email-validator==2.3.0
+passlib[bcrypt]==1.7.4
+bcrypt==4.0.1
+python-jose[cryptography]==3.5.0
+cryptography==50.0.0
+
+# --- Existing Cyber ML Engine ---
+scikit-learn==1.9.0
+joblib==1.6.0
+numpy==2.5.3
+pandas==3.0.5
+scipy==1.18.1
+openpyxl==3.1.5
+
+# --- Lightweight Media Validation, YuNet Face Detection & PDF Export ---
+Pillow==13.0.0
+opencv-python-headless==5.1.0.95
+soundfile==0.14.0
+imageio-ffmpeg==0.8.2
+reportlab==5.1.3
