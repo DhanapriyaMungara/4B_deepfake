@@ -65,11 +65,20 @@ def generate_authenticity_pdf(record_dict: dict[str, Any]) -> bytes:
 
     import math
     score = record_dict.get("manipulation_score")
-    score_display = (
-        f"{int(math.floor(float(score) * 100.0 + 0.5))}% (raw {float(score):.3f} / 1.000 — UNCALIBRATED score, NOT a probability)"
-        if score is not None
-        else "Unavailable"
-    )
+    pathway_not_validated = bool(record_dict.get("pathway_not_validated", False))
+    pathway_map = {
+        "general_ai_image": "General AI-Generated Image Detection (Logos, Artwork, Non-Portrait Photos)",
+        "portrait_manipulation": "Portrait Manipulation Detection (Faces & Face Swaps)",
+    }
+    pathway_label = pathway_map.get(record_dict.get("image_pathway") or "")
+    if score is not None:
+        score_display = (
+            f"{int(math.floor(float(score) * 100.0 + 0.5))}% (raw {float(score):.3f} / 1.000 — UNCALIBRATED score, NOT a probability)"
+        )
+    elif pathway_not_validated:
+        score_display = "Unavailable"
+    else:
+        score_display = "Unavailable / Not issued"
 
     story = []
     story.append(Paragraph("SecureX — Digital Media Authenticity Report", title_style))
@@ -83,10 +92,19 @@ def generate_authenticity_pdf(record_dict: dict[str, Any]) -> bytes:
     summary_rows = [
         ["File Name", esc(record_dict.get("filename"))],
         ["Media Type", esc(record_dict.get("media_type", "")).upper()],
-        ["Overall Result", f"<b>{esc(record_dict.get('assessment_category'))}</b>"],
-        ["Uncalibrated Model Score", esc(score_display)],
-        ["Confidence / Reliability", esc(record_dict.get("reliability_status") or "Limited (uncalibrated score)")],
     ]
+    if pathway_label:
+        summary_rows.append(["Analysis Pathway", esc(pathway_label)])
+    summary_rows.extend([
+        ["Overall Result", f"<b>{esc(record_dict.get('assessment_category'))}</b>"],
+        [
+            "AI-generation confidence" if pathway_not_validated else "Model Score",
+            esc(score_display),
+        ],
+        ["Confidence / Reliability", esc(record_dict.get("reliability_status") or "Limited (uncalibrated score)")],
+    ])
+    if pathway_not_validated:
+        summary_rows.append(["Risk Assessment", "Unavailable"])
     tbl = Table(summary_rows, colWidths=[4.8 * cm, 12.2 * cm])
     tbl.setStyle(
         TableStyle([
@@ -120,7 +138,11 @@ def generate_authenticity_pdf(record_dict: dict[str, Any]) -> bytes:
         story.append(Paragraph("Breakdown by Check Type", h2_style))
         m_rows = [["Check", "Result", "Score", "Summary"]]
         for key, m in mods.items():
-            m_sc = f"{m['score_pct']}%" if m.get("score_pct") is not None else "Withheld / N/A"
+            m_sc = (
+                "Unavailable"
+                if pathway_not_validated
+                else f"{m['score_pct']}%" if m.get("score_pct") is not None else "Withheld / N/A"
+            )
             m_rows.append([
                 esc(m.get("title") or key),
                 esc(m.get("category") or ""),
@@ -147,6 +169,14 @@ def generate_authenticity_pdf(record_dict: dict[str, Any]) -> bytes:
     if record_dict.get("identity_disclaimer"):
         story.append(Spacer(1, 4))
         story.append(Paragraph(f"<b>Speaker Identity Notice:</b> {esc(record_dict['identity_disclaimer'])}", body_style))
+    if record_dict.get("authenticity_vs_scam_note"):
+        story.append(Spacer(1, 4))
+        risk_heading = (
+            "Risk Assessment:"
+            if record_dict.get("risk_assessment_status") == "unavailable"
+            else "Authenticity vs. Scam Risk:"
+        )
+        story.append(Paragraph(f"<b>{risk_heading}</b> {esc(record_dict['authenticity_vs_scam_note'])}", body_style))
 
     story.append(Paragraph("What should you do next?", h2_style))
     story.append(Paragraph(esc(record_dict.get("what_to_do_next") or record_dict.get("recommended_action") or ""), body_style))

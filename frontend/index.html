@@ -1259,6 +1259,19 @@
                     </div>
 
 
+                    <div id="imagePathwaySelector" class="image-pathway-selector">
+                        <label class="pathway-label" for="imageModeSelect">Image Analysis Pathway</label>
+                        <select id="imageModeSelect" class="pathway-select">
+                            <option value="auto" selected>Auto-detect (Portrait face → Portrait model; Logos/Artwork → General AI)</option>
+                            <option value="general_ai">General AI-Generated Image (Logos, Illustrations, Artwork, Photos)</option>
+                            <option value="portrait">Portrait Manipulation (Human Faces &amp; Face Swaps Only)</option>
+                        </select>
+                        <small id="imagePathwayHint" class="pathway-hint">
+                            Portrait checks run only when a clear human face is detected. General AI-image detection is currently Inconclusive (not yet validated across diverse sources).
+                        </small>
+                    </div>
+
+
                     <div class="media-upload-box" id="mediaDropZone">
 
                         <div class="upload-icon">↑</div>
@@ -1309,10 +1322,12 @@
                     <div class="media-disclaimer-box">
                         <strong>Honesty &amp; Scope Notice:</strong>
                         <ul>
+                            <li><strong>Images:</strong> General AI-image detection (logos, illustrations, artwork, non-portrait photos) is kept separate from portrait manipulation and currently returns <strong>Inconclusive</strong> until validated.</li>
+                            <li><strong>Authenticity ≠ Scam Risk:</strong> AI-generated or edited media is not automatically fraudulent or dangerous.</li>
                             <li>Audio anti-spoofing detects synthetic speech artifacts only — it does <strong>not</strong> verify speaker identity.</li>
                             <li>Video analysis is <strong>frame-based</strong> plus extracted audio track — not full temporal modeling.</li>
                             <li>Screenshot OCR threat extraction remains disabled until properly implemented.</li>
-                            <li>Scores are <strong>uncalibrated softmax outputs</strong>, not statistically validated probabilities.</li>
+                            <li>Scores (when issued) are <strong>uncalibrated softmax outputs</strong>, not statistically validated probabilities.</li>
                         </ul>
                     </div>
 

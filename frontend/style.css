@@ -3511,4 +3511,53 @@ button {
 .frame-table th {
     color: var(--primary);
     font-weight: 600;
+}
+
+/* Dual Image Pathway Selector */
+.image-pathway-selector {
+    margin: 0 0 14px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(0, 229, 255, 0.22);
+    background: rgba(8, 19, 34, 0.72);
+}
+
+.pathway-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    color: var(--primary);
+    margin-bottom: 6px;
+}
+
+.pathway-select {
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: rgba(4, 10, 20, 0.9);
+    color: var(--text);
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.pathway-select:focus {
+    outline: none;
+    border-color: var(--primary);
+}
+
+.pathway-hint {
+    display: block;
+    margin-top: 6px;
+    font-size: 11.8px;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.status-chip.warn {
+    border-color: rgba(255, 209, 102, 0.42);
+    background: rgba(255, 209, 102, 0.1);
+    color: var(--yellow);
 }

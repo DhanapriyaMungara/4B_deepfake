@@ -38,10 +38,41 @@ AUDIO_CHUNK_SECONDS = 4.0
 AUDIO_MAX_CHUNKS = 8
 
 # Decision thresholds (documented, uncalibrated softmax scores)
-# Between INCONCLUSIVE_LOW and MANIPULATION_HIGH => "Inconclusive"
+# Between AUTHENTIC_LOW_THRESHOLD and MANIPULATION_HIGH_THRESHOLD => "Inconclusive"
 # Never claim calibrated probability without held-out calibration.
 MANIPULATION_HIGH_THRESHOLD = 0.65
 AUTHENTIC_LOW_THRESHOLD = 0.35
+
+# Image detection pathways (kept strictly separate — NEVER mix scores)
+IMAGE_MODE_AUTO = "auto"
+IMAGE_MODE_GENERAL_AI = "general_ai"
+IMAGE_MODE_PORTRAIT = "portrait"
+ALLOWED_IMAGE_MODES = {IMAGE_MODE_AUTO, IMAGE_MODE_GENERAL_AI, IMAGE_MODE_PORTRAIT}
+
+IMAGE_PATHWAY_GENERAL_AI = "general_ai_image"
+IMAGE_PATHWAY_PORTRAIT = "portrait_manipulation"
+
+# Portrait routing gate for Auto mode (YuNet face box must meet minimum size & frame share)
+PORTRAIT_FACE_MIN_DIM_PX = 40
+PORTRAIT_FACE_MIN_AREA_RATIO = 0.015
+
+# Image blur quality gate (Laplacian variance < 60 => Inconclusive on portrait detector)
+IMAGE_BLUR_LAPLACIAN_THRESHOLD = 60.0
+
+# Honest Phase B validation gate for General AI-generated image detection (logos, artwork, photos).
+# No evaluated candidate cleared statistical acceptance (observed acc >= 92%, Wilson 95% CI low > 90%,
+# prec/rec >= 90%, FPR/FNR <= 10%, AUC >= 0.90 across independent datasets including web images).
+# Do NOT enable until a candidate passes independent validation and licensing checks.
+GENERAL_AI_IMAGE_VALIDATED = False
+GENERAL_AI_IMAGE_STATUS_NOTE = (
+    "No general AI-image detector passed independent Phase B validation across all sources "
+    "(0/5 candidates achieved Wilson 95% CI lower bound > 90%). Leading candidate "
+    "abacusai/Smaug-AI-Image-Detector (Apache 2.0) scored 96-98% on FLUX (n=50 splits) and "
+    "was blur-resistant, but scored 89.0% on julienlucas_100 (FNR 14.0%) and 67.5% on "
+    "LuckyCow web images (recall 40.0%, AUC 0.755). Ateeqq failed julienlucas_300 (75-77% acc, "
+    "29-55% FPR); prithiv_3cls_siglip2 collapsed (76-100% FPR). General AI-image detection "
+    "therefore returns Inconclusive without running the portrait detector."
+)
 
 # Allowed formats
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
@@ -59,7 +90,7 @@ MODEL_REGISTRY = {
         "model_id": "prithivMLmods/Deep-Fake-Detector-v2-Model",
         "version": "v2-vit-base-patch16-224",
         "architecture": "ViTForImageClassification (google/vit-base-patch16-224-in21k base)",
-        "task_scope": "binary_deepfake_and_synthetic_image_classification",
+        "task_scope": "portrait_manipulation_and_face_swap_classification",
         "license": "apache-2.0",
         "approx_size_mb": 327,
         "source": "https://huggingface.co/prithivMLmods/Deep-Fake-Detector-v2-Model",
@@ -73,13 +104,19 @@ MODEL_REGISTRY = {
         # proved raw logits are inverted: ROC-AUC jumped from 0.0278 -> 0.9394
         # (and accuracy on n=12 Hemg jumped from 0.083 -> 0.917) with {0: 'Deepfake', 1: 'Realism'}.
         "id2label_override": {0: "Deepfake", 1: "Realism"},
+        "validated_scope": (
+            "Portrait manipulation benchmarks only (Hemg disjoint n=200: 91.0% acc, 0.965 ROC-AUC, "
+            "3.0% FPR, 15.0% FNR; Wilson 95% CI [86.2%, 94.2%]). NOT validated for general AI-generated "
+            "logos, illustrations, artwork, or non-portrait photos, and near-chance on compressed video "
+            "face-swap frames (Google DFD n=81: 0.507 AUC; Celeb-DF v2 n=96: 0.453 AUC)."
+        ),
         "limitations": (
-            "Trained primarily on real vs deepfake portrait/image benchmarks. "
-            "Empirical audit found upstream config.json swaps indices 0 and 1; "
-            "SecureX applies a verified override (0=Deepfake, 1=Realism). "
-            "Not guaranteed to catch all unseen modern diffusion generators or "
-            "subtle partial face-swap edits. Heavy compression/resizing can degrade accuracy. "
-            "Outputs are uncalibrated softmax scores, not statistically calibrated probabilities."
+            "Trained primarily on real vs deepfake portrait benchmarks — NOT for logos, illustrations, "
+            "artwork, or general AI-generated scenes. Empirical audit found upstream config.json swaps "
+            "indices 0 and 1; SecureX applies a verified override (0=Deepfake, 1=Realism). "
+            "On disjoint Hemg portraits (n=200) accuracy was 91.0% (FNR 15.0%); on compressed video "
+            "face-swap frames (DFD/Celeb-DF) it performed near chance. Outputs are uncalibrated softmax "
+            "scores, not statistically calibrated probabilities."
         ),
     },
     "image_ai_generated": {
@@ -87,15 +124,16 @@ MODEL_REGISTRY = {
         "version": "swin-sdxl-v1",
         "architecture": "SwinForImageClassification",
         "task_scope": "ai_generated_image_classification",
-        "license": "apache-2.0",
+        "license": "cc-by-nc-3.0",
         "approx_size_mb": 350,
         "source": "https://huggingface.co/Organika/sdxl-detector",
         "files_needed": ["config.json", "preprocessor_config.json", "model.safetensors"],
         "manipulation_labels": {"artificial", "ai", "fake", "generated"},
         "authentic_labels": {"human", "real", "authentic"},
         "limitations": (
-            "Specialized for diffusion/AI-generated image artifacts (e.g., SDXL), "
-            "NOT designed as a primary face-swap deepfake detector."
+            "Optional research-only / non-commercial checkpoint (CC-BY-NC-3.0). "
+            "Specialized for SDXL-era artifacts; NOT validated as a universal general "
+            "AI-image detector and NOT designed for face-swap deepfake detection."
         ),
     },
     "audio_antispoof": {

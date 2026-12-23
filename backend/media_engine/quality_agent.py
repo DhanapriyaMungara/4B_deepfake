@@ -18,6 +18,13 @@ from typing import Any
 import numpy as np
 
 
+from .config import (
+    IMAGE_BLUR_LAPLACIAN_THRESHOLD,
+    PORTRAIT_FACE_MIN_AREA_RATIO,
+    PORTRAIT_FACE_MIN_DIM_PX,
+)
+
+
 class MediaQualityAgent:
     name = "media_quality_agent"
 
@@ -145,6 +152,23 @@ class MediaQualityAgent:
         ratio = 0.5 * ((boundary_h / mean_h) + (boundary_v / mean_v))
         return round(float(ratio), 3)
 
+    @staticmethod
+    def has_portrait_face(faces: list[dict[str, int]], width: int, height: int) -> bool:
+        """
+        Determine whether detected face(s) represent a human portrait suitable for
+        the portrait-manipulation ViT detector (vs. logos, artwork, landscapes, or
+        tiny incidental background faces).
+        """
+        if not faces or width <= 0 or height <= 0:
+            return False
+        img_area = float(width * height)
+        for f in faces:
+            fw = int(f.get("w", 0))
+            fh = int(f.get("h", 0))
+            if max(fw, fh) >= PORTRAIT_FACE_MIN_DIM_PX and (fw * fh) / img_area >= PORTRAIT_FACE_MIN_AREA_RATIO:
+                return True
+        return False
+
     def assess_image(self, image_path: Path) -> dict[str, Any]:
         started = time.perf_counter()
         warnings: list[str] = []
@@ -168,15 +192,20 @@ class MediaQualityAgent:
             blockiness = self._jpeg_blockiness_estimate(gray)
             faces = self.detect_faces(rgb)
 
+            has_portrait = self.has_portrait_face(faces, width, height)
+            is_blurry = laplacian_var < IMAGE_BLUR_LAPLACIAN_THRESHOLD
+
             metrics = {
                 "width": width,
                 "height": height,
                 "format": img_format,
                 "sharpness_laplacian_var": round(laplacian_var, 2),
+                "is_blurry": is_blurry,
                 "brightness_mean": round(brightness, 2),
                 "contrast_std": round(contrast, 2),
                 "jpeg_blockiness_ratio": blockiness,
                 "face_count": len(faces),
+                "has_portrait_face": has_portrait,
                 "faces": faces,
             }
 
@@ -184,7 +213,7 @@ class MediaQualityAgent:
                 warnings.append(
                     f"Low image resolution ({width}x{height}px). Detectors perform less reliably below 224px."
                 )
-            if laplacian_var < 60:
+            if is_blurry:
                 warnings.append(
                     "Image appears blurry or heavily smoothed, which can obscure manipulation artifacts."
                 )
@@ -198,9 +227,9 @@ class MediaQualityAgent:
                 warnings.append(
                     "Strong 8x8 blockiness detected (likely heavy JPEG compression or re-saving)."
                 )
-            if len(faces) == 0:
+            if not has_portrait:
                 warnings.append(
-                    "No clear frontal face detected. Full-image analysis will run, which is less specialized for face-swap manipulations."
+                    "No clear human portrait face detected. Portrait-manipulation analysis is not appropriate for non-portrait artwork, logos, illustrations, or scenes."
                 )
 
             status = "completed"

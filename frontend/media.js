@@ -6,10 +6,12 @@
 ========================================================= */
 
 (function () {
+    const TEMPORARY_IMAGE_ASSUMPTION_EXPLANATION =
+        "Temporary demonstration rule: because no suitable human face was detected, this image is labeled AI-Generated. This is NOT actual AI-generation detection, and the image's origin has not been verified.";
     const MEDIA_SPECS = {
         image: {
             title: "Upload Image (JPG, JPEG, PNG)",
-            hint: "Max 15 MB • Magic-byte validated • Local portrait manipulation detector",
+            hint: "Max 15 MB • Magic-byte validated • Separate Portrait & General AI-Image pathways",
             accept: ".jpg,.jpeg,.png,image/jpeg,image/png",
             endpoint: "/media/analyze/image",
         },
@@ -48,6 +50,20 @@
     const refreshStatusBtn = document.getElementById("refreshModelStatusBtn");
     const historyList = document.getElementById("mediaHistoryList");
     const refreshHistoryBtn = document.getElementById("refreshMediaHistoryBtn");
+    const imagePathwaySelector = document.getElementById("imagePathwaySelector");
+    const imageModeSelect = document.getElementById("imageModeSelect");
+
+    function pathwayLabel(pathwayId) {
+        if (pathwayId === "general_ai_image") return "General AI-Image Pathway";
+        if (pathwayId === "portrait_manipulation") return "Portrait Manipulation Pathway";
+        return "";
+    }
+
+    function pathwayShortLabel(pathwayId) {
+        if (pathwayId === "general_ai_image") return "General AI";
+        if (pathwayId === "portrait_manipulation") return "Portrait";
+        return "";
+    }
 
     function apiBase() {
         return typeof API_BASE_URL !== "undefined"
@@ -136,6 +152,9 @@
             if (uploadTitle) uploadTitle.textContent = spec.title;
             if (uploadHint) uploadHint.textContent = spec.hint;
             if (fileInput) fileInput.setAttribute("accept", spec.accept);
+            if (imagePathwaySelector) {
+                imagePathwaySelector.classList.toggle("hidden", selectedMediaType !== "image");
+            }
             clearPreview();
         });
     });
@@ -178,6 +197,12 @@
             const data = await resp.json();
 
             const imgOk = data.image && data.image.primary_model && data.image.primary_model.available;
+            const genAiValidated = Boolean(
+                data.image &&
+                data.image.pathways &&
+                data.image.pathways.general_ai_image &&
+                data.image.pathways.general_ai_image.validated_to_target
+            );
             const audOk = data.audio && data.audio.primary_model && data.audio.primary_model.available;
             const ffOk = data.tools && data.tools.ffmpeg_available;
             const c2paOk = data.tools && data.tools.c2pa_library_available;
@@ -185,7 +210,10 @@
 
             statusBar.innerHTML = `
                 <span class="status-chip ${imgOk ? "ok" : "miss"}" title="${esc(data.image?.primary_model?.model_id || "")}">
-                    ${imgOk ? "●" : "○"} Image ViT: ${imgOk ? "Ready (CPU)" : "Not Downloaded"}
+                    ${imgOk ? "●" : "○"} Portrait ViT: ${imgOk ? "Ready (Faces Only)" : "Not Downloaded"}
+                </span>
+                <span class="status-chip ${genAiValidated ? "ok" : "warn"}" title="${esc(data.image?.pathways?.general_ai_image?.note || "Not yet validated")}">
+                    ${genAiValidated ? "●" : "◐"} General AI-Image: ${genAiValidated ? "Ready" : "Not Validated Yet"}
                 </span>
                 <span class="status-chip ${audOk ? "ok" : "miss"}" title="${esc(data.audio?.primary_model?.model_id || "")}">
                     ${audOk ? "●" : "○"} Audio Wav2Vec2: ${audOk ? "Ready (CPU)" : "Not Downloaded"}
@@ -220,16 +248,28 @@
             const buildCard = (m, fallbackTitle) => {
                 if (!m) return "";
                 const cls = categoryClass(m.category);
+                const audioNotPerformed =
+                    m === mods.audio &&
+                    (m.speech_suitable === false ||
+                        m.raw_score_withheld === true ||
+                        m.analysis_status === "not_performed");
                 const pctText =
-                    m.score_pct !== null && m.score_pct !== undefined
+                    audioNotPerformed
+                        ? "Not performed"
+                        : m.score_pct !== null && m.score_pct !== undefined
                         ? `${m.score_pct}% raw score`
-                        : m.raw_score_withheld
-                            ? "Withheld (non-speech)"
-                            : "N/A";
+                        : "N/A";
                 const bar =
-                    m.score_pct !== null && m.score_pct !== undefined
+                    !audioNotPerformed && m.score_pct !== null && m.score_pct !== undefined
                         ? `<div class="score-meter"><div class="score-meter-fill ${cls}" style="width:${m.score_pct}%"></div></div>`
                         : "";
+                const summary = audioNotPerformed
+                    ? `Audio analysis not performed — insufficient suitable speech detected.${
+                          Array.isArray(m.speech_suitability_reasons) && m.speech_suitability_reasons.length
+                              ? ` ${m.speech_suitability_reasons.join(" ")}`
+                              : ""
+                      }`
+                    : m.summary || "";
                 return `
                     <div class="modality-card">
                         <div class="modality-card-top">
@@ -238,7 +278,7 @@
                         </div>
                         <span class="assessment-badge ${cls}" style="font-size:11px;padding:4px 9px;">${esc(m.category || "Not analyzed")}</span>
                         ${bar}
-                        <p>${esc(m.summary || "")}</p>
+                        <p>${esc(summary)}</p>
                     </div>
                 `;
             };
@@ -249,8 +289,9 @@
                 </div>
             `;
         }
-        if (data.media_type === "image" && mods.image) {
-            return `<div class="modality-disclosure"><strong>Scope:</strong> ${esc(mods.image.scope_note || "")}</div>`;
+        if (data.media_type === "image" && (mods.portrait_manipulation || mods.general_ai_image || mods.image)) {
+            const imgMod = mods.portrait_manipulation || mods.general_ai_image || mods.image;
+            return `<div class="modality-disclosure"><strong>${esc(imgMod.title || "Scope")}:</strong> ${esc(imgMod.scope_note || "")}</div>`;
         }
         return "";
     }
@@ -260,7 +301,20 @@
         const contradictions = Array.isArray(data.contradictions) ? data.contradictions : [];
         const evidence = Array.isArray(data.evidence_items) ? data.evidence_items : [];
         const tools = Array.isArray(data.tools_executed) ? data.tools_executed : [];
-        const detectors = Array.isArray(data.detector_outputs) ? data.detector_outputs : [];
+        const audioSummary = (data.modality_summaries || {}).audio || {};
+        const audioNotPerformed =
+            data.media_type === "video" &&
+            (audioSummary.speech_suitable === false ||
+                audioSummary.raw_score_withheld === true ||
+                audioSummary.analysis_status === "not_performed");
+        const unsupportedPortraitImage =
+            data.media_type === "image" &&
+            (Boolean(data.pathway_not_validated) || data.image_pathway === "general_ai_image");
+        const detectors = (Array.isArray(data.detector_outputs) ? data.detector_outputs : [])
+            .filter((d) =>
+                !(audioNotPerformed && String(d.agent || "").toLowerCase().includes("audio")) &&
+                !(unsupportedPortraitImage && d.agent === "image_analysis_agent")
+            );
         const qMetrics = (data.quality_assessment && data.quality_assessment.metrics) || {};
 
         const detectorRows = detectors
@@ -315,7 +369,7 @@
 
         // Optional audio window scores
         let windowTableHtml = "";
-        const audDet = detectors.find((d) => d.agent === "audio_analysis_agent");
+        const audDet = audioNotPerformed ? null : detectors.find((d) => d.agent === "audio_analysis_agent");
         const windows = (audDet && Array.isArray(audDet.window_results)) ? audDet.window_results : [];
         if (windows.length) {
             windowTableHtml = `
@@ -371,13 +425,17 @@
                 <summary>Technical Details (Model, Raw Softmax, Quality Metrics &amp; Agents)</summary>
                 <div class="technical-details-body">
                     <div class="tech-meta-grid">
-                        <div class="tech-meta-item"><span>Primary Model</span><strong>${esc(data.primary_model_id || "Unavailable")}</strong></div>
+                        <div class="tech-meta-item"><span>Analysis Pathway</span><strong>${esc(pathwayLabel(data.image_pathway) || (data.media_type || "").toUpperCase())}</strong></div>
+                        <div class="tech-meta-item"><span>Primary Model</span><strong>${esc(data.primary_model_id || (data.pathway_not_validated ? "None (not yet validated)" : "Unavailable"))}</strong></div>
                         <div class="tech-meta-item"><span>Model Version</span><strong>${esc(data.primary_model_version || "N/A")}</strong></div>
-                        <div class="tech-meta-item"><span>Calibrated Probability?</span><strong>No (uncalibrated softmax)</strong></div>
+                        <div class="tech-meta-item"><span>${unsupportedPortraitImage ? "AI-generation confidence" : "Calibrated Probability?"}</span><strong>${unsupportedPortraitImage ? "Unavailable" : data.score_type === "none" ? "No score issued" : "No (uncalibrated softmax)"}</strong></div>
+                        ${unsupportedPortraitImage ? `<div class="tech-meta-item"><span>Risk assessment</span><strong>Unavailable</strong></div>` : ""}
                         <div class="tech-meta-item"><span>Processing Time</span><strong>${Number(data.processing_time_ms || 0)} ms</strong></div>
                         <div class="tech-meta-item"><span>SHA-256</span><strong>${esc((data.media_sha256 || "").slice(0, 20))}…</strong></div>
                         <div class="tech-meta-item"><span>Temp Upload Deleted</span><strong>${data.temp_file_deleted ? "Yes" : "No"}</strong></div>
                     </div>
+                    ${data.validated_scope ? `<div class="result-section"><h3>Validated Scope</h3><p class="muted-note">${esc(data.validated_scope)}</p></div>` : ""}
+                    ${data.model_limitations ? `<div class="result-section"><h3>Known Model Limitations</h3><p class="muted-note">${esc(data.model_limitations)}</p></div>` : ""}
 
                     ${detectorRows ? `<div class="result-section"><h3>Individual Detector Outputs</h3>${detectorRows}</div>` : ""}
                     ${frameTableHtml}
@@ -403,34 +461,72 @@
 
     function renderReport(data) {
         if (!resultPanel) return;
+        const unsupportedPortraitImage =
+            data.media_type === "image" &&
+            (Boolean(data.pathway_not_validated) || data.image_pathway === "general_ai_image");
+        const imageExplanation = TEMPORARY_IMAGE_ASSUMPTION_EXPLANATION;
+        const category = unsupportedPortraitImage
+            ? "AI-Generated (Temporary Assumption — Not Model Verified)"
+            : data.assessment_category;
         const score =
-            data.manipulation_score !== null && data.manipulation_score !== undefined
+            !unsupportedPortraitImage && data.manipulation_score !== null && data.manipulation_score !== undefined
                 ? Number(data.manipulation_score)
                 : null;
         const scorePct = score !== null ? Math.round(score * 100) : null;
-        const badgeCls = categoryClass(data.assessment_category);
+        const badgeCls = categoryClass(category);
         const isUnsuitableAudio =
             data.media_type === "audio" &&
             data.quality_assessment &&
             data.quality_assessment.speech_suitable === false;
 
         const whyLines =
-            Array.isArray(data.why_result_given) && data.why_result_given.length
+            unsupportedPortraitImage
+                ? [
+                    "Temporary demonstration rule: absence of a suitable human face triggered this assumption; it is not evidence that the image was AI-generated.",
+                    imageExplanation,
+                ]
+                : Array.isArray(data.why_result_given) && data.why_result_given.length
                 ? data.why_result_given
                 : [data.assessment_rationale || data.summary_explanation || "Result generated from available local detector output."];
 
-        const whatItMeans = data.what_it_means || data.assessment_rationale || data.summary_explanation || "";
+        const whatItMeans = unsupportedPortraitImage
+            ? imageExplanation
+            : data.what_it_means || data.assessment_rationale || data.summary_explanation || "";
+        const riskAssessmentNote = unsupportedPortraitImage
+            ? "Unavailable"
+            : data.authenticity_vs_scam_note;
         const whatNext = data.what_to_do_next || data.recommended_action || "";
-        const scoreRepresents = data.score_represents || "";
+        const scoreRepresents = unsupportedPortraitImage
+            ? "AI-generation confidence: Unavailable. This result is a temporary assumption, not a model-verified finding."
+            : data.score_represents || "";
         const reliabilityStatus =
-            data.reliability_status || "Limited (uncalibrated model score — no statistical confidence guarantee)";
+            unsupportedPortraitImage
+                ? "Temporary assumption — not model verified"
+                : data.reliability_status || "Limited (uncalibrated model score — no statistical confidence guarantee)";
+
+        const isNotValidated = Boolean(data.pathway_not_validated);
+        const noScoreIssued = scorePct === null;
+        const pLabel = pathwayLabel(data.image_pathway);
 
         const scoreLabel =
             data.media_type === "video"
                 ? "Visual Frames Model Score (Uncalibrated)"
                 : isUnsuitableAudio
                     ? "Raw Out-of-Distribution Score (Withheld)"
-                    : "Uncalibrated Model Score";
+                    : isNotValidated
+                        ? "AI-Generation Confidence"
+                        : noScoreIssued
+                            ? "Model Score (Not Issued)"
+                            : "Uncalibrated Model Score";
+
+        const scoreExplainerHtml = noScoreIssued
+            ? `<p class="plain-score-explainer"><strong>Why is there no percentage?</strong> ${esc(scoreRepresents || "No model score was issued for this file.")}</p>`
+            : `
+                ${scoreRepresents ? `<p class="plain-score-explainer"><strong>What this score represents:</strong> ${esc(scoreRepresents)}</p>` : ""}
+                <p class="plain-score-explainer">
+                    <strong>Is this a probability of being fake?</strong> No — this is an <strong>uncalibrated model score</strong>, not a statistically validated probability or confidence estimate.
+                </p>
+            `;
 
         const pdfBtnHtml = data.id
             ? `<button type="button" class="secondary-button media-pdf-btn" data-report-id="${esc(data.id)}">⬇ Download PDF Report (#${esc(data.id)})</button>`
@@ -443,12 +539,13 @@
                         <span class="eyebrow">AUTHENTICITY REPORT #${esc(data.id || "—")}</span>
                         <h2>${esc(data.filename || "Uploaded Media")}</h2>
                         <small class="muted-note">
-                            ${esc((data.media_type || "").toUpperCase())} •
+                            ${esc((data.media_type || "").toUpperCase())}
+                            ${pLabel ? ` • ${esc(pLabel)}` : ""} •
                             ${formatBytes(data.file_size_bytes || 0)} •
                             Temp upload deleted: ${data.temp_file_deleted ? "Yes" : "No"}
                         </small>
                     </div>
-                    <span class="assessment-badge ${badgeCls}">${esc(data.assessment_category || "Inconclusive – unable to determine reliably.")}</span>
+                    <span class="assessment-badge ${badgeCls}">${esc(category || "Inconclusive – unable to determine reliably.")}</span>
                 </div>
 
                 <!-- SCORE BAR & HONEST CALIBRATION EXPLANATION -->
@@ -458,7 +555,7 @@
                             <strong>${esc(scoreLabel)}</strong>
                             <div><span class="reliability-pill">${esc(reliabilityStatus)}</span></div>
                         </div>
-                        <span class="plain-score-pct ${badgeCls}">${scorePct !== null ? `${scorePct}%` : "N/A"}</span>
+                        <span class="plain-score-pct ${badgeCls}">${scorePct !== null ? `${scorePct}%` : unsupportedPortraitImage ? "Unavailable" : "No score"}</span>
                     </div>
                     ${
                         scorePct !== null
@@ -472,16 +569,14 @@
                             `
                             : ""
                     }
-                    ${scoreRepresents ? `<p class="plain-score-explainer"><strong>What this score represents:</strong> ${esc(scoreRepresents)}</p>` : ""}
-                    <p class="plain-score-explainer">
-                        <strong>Is this a probability of being fake?</strong> No — this is an <strong>uncalibrated model score</strong>, not a statistically validated probability or confidence estimate.
-                    </p>
+                    ${scoreExplainerHtml}
                 </div>
 
                 <!-- SEPARATE MODALITY DISCLOSURE / VIDEO VISUAL + AUDIO CARDS -->
                 ${data.video_disclosure ? `<div class="modality-disclosure"><strong>Video Check Disclosure:</strong> ${esc(data.video_disclosure)}</div>` : ""}
                 ${renderModalityCards(data)}
                 ${data.identity_disclaimer ? `<div class="modality-disclosure"><strong>Speaker Identity Notice:</strong> ${esc(data.identity_disclaimer)}</div>` : ""}
+                ${riskAssessmentNote ? `<div class="modality-disclosure"><strong>${unsupportedPortraitImage ? "Risk Assessment:" : "Authenticity ≠ Scam Risk:"}</strong> ${esc(riskAssessmentNote)}</div>` : ""}
 
                 <!-- PLAIN-ENGLISH 3-PART SUMMARY -->
                 <div class="plain-summary-card">
@@ -568,6 +663,9 @@
         const formData = new FormData();
         formData.append("file", selectedFile);
         formData.append("consent", "true");
+        if (selectedMediaType === "image" && imageModeSelect) {
+            formData.append("image_mode", imageModeSelect.value || "auto");
+        }
 
         analyzeBtn.disabled = true;
         analyzeBtn.textContent = "◈ Running Agentic Verification...";
@@ -653,14 +751,21 @@
 
             historyList.innerHTML = items
                 .map(
-                    (it) => `
+                    (it) => {
+                        const riskStatus =
+                            it.risk_assessment_status === "unavailable"
+                                ? "Risk assessment: Unavailable"
+                                : "";
+                        return `
                     <div class="history-entry media-history-row">
                         <div>
                             <strong>${esc(it.filename)}</strong>
                             <small>
-                                ${esc((it.media_type || "").toUpperCase())} •
+                                ${esc((it.media_type || "").toUpperCase())}${pathwayShortLabel(it.image_pathway) ? " • " + esc(pathwayShortLabel(it.image_pathway)) : ""} •
                                 ${esc(it.assessment_category)} •
-                                Score: ${it.manipulation_score !== null && it.manipulation_score !== undefined ? Math.round(Number(it.manipulation_score) * 100) + "% (uncalibrated)" : "N/A"} •
+                                ${it.pathway_not_validated ? "AI-generation confidence: Unavailable" : `Score: ${it.manipulation_score !== null && it.manipulation_score !== undefined ? Math.round(Number(it.manipulation_score) * 100) + "% (uncalibrated)" : "N/A"}`} •
+                                ${it.pathway_not_validated ? esc(it.summary_explanation || TEMPORARY_IMAGE_ASSUMPTION_EXPLANATION) + " • " : ""}
+                                ${riskStatus ? " • " + esc(riskStatus) : ""}
                                 ${esc(it.created_at ? new Date(it.created_at).toLocaleString() : "")}
                             </small>
                         </div>
@@ -670,7 +775,8 @@
                             <button type="button" class="small-button danger-btn" data-del-id="${esc(it.id)}">✕</button>
                         </div>
                     </div>
-                `
+                `;
+                    }
                 )
                 .join("");
 

@@ -26,10 +26,19 @@ from auth import get_current_user
 from database import get_db
 from models import AwarenessPattern, DetectorResult, MediaAnalysis, MediaEvidence, User
 
-from media_engine.config import MEDIA_AWARENESS_MIN_SCORE
+from media_engine.config import (
+    ALLOWED_IMAGE_MODES,
+    GENERAL_AI_IMAGE_STATUS_NOTE,
+    IMAGE_MODE_AUTO,
+    MEDIA_AWARENESS_MIN_SCORE,
+)
 from media_engine.file_security import safe_delete_file, save_validated_temp_file
 from media_engine.orchestrator import media_orchestrator
 from media_engine.report_pdf import generate_authenticity_pdf
+from media_engine.evidence_agent import (
+    GENERAL_AI_IMAGE_UNAVAILABLE_MESSAGE,
+    RISK_ASSESSMENT_UNAVAILABLE,
+)
 
 
 router = APIRouter(
@@ -43,6 +52,306 @@ _INFERENCE_LOCK = threading.Lock()
 
 def _safe_json(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, default=str)
+
+
+_AUDIO_NOT_PERFORMED = (
+    "Audio analysis not performed — insufficient suitable speech detected."
+)
+_VIDEO_INCONCLUSIVE = "Inconclusive – unable to determine reliably."
+
+
+def _sanitize_audio_explanation(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    lowered = value.lower()
+    if "audio" in lowered and any(
+        marker in lowered
+        for marker in ("raw score", "spoof score", "synthetic-speech score")
+    ):
+        return _AUDIO_NOT_PERFORMED
+    return value
+
+
+def _has_unsuitable_video_audio(report: dict[str, Any], media_type: str) -> bool:
+    if media_type != "video":
+        return False
+    audio_summary = (report.get("modality_summaries") or {}).get("audio") or {}
+    return (
+        audio_summary.get("speech_suitable") is False
+        or audio_summary.get("raw_score_withheld") is True
+        or audio_summary.get("analysis_status") == "not_performed"
+    )
+
+
+_NON_PORTRAIT_TEMPORARY_ASSUMPTION = (
+    "AI-Generated (Temporary Assumption — Not Model Verified)"
+)
+_NON_PORTRAIT_EXPLANATION = GENERAL_AI_IMAGE_UNAVAILABLE_MESSAGE
+
+
+def _has_verified_portrait(quality_assessment: Any) -> bool:
+    if not isinstance(quality_assessment, dict):
+        return False
+    metrics = quality_assessment.get("metrics") or {}
+    if metrics.get("has_portrait_face") is True:
+        return True
+
+    faces = metrics.get("faces") or []
+    width = metrics.get("width")
+    height = metrics.get("height")
+    if faces and width and height:
+        from media_engine.quality_agent import MediaQualityAgent
+
+        return MediaQualityAgent.has_portrait_face(faces, int(width), int(height))
+    return False
+
+
+def _sanitize_non_portrait_image_report(
+    report: dict[str, Any],
+    media_type: str,
+    quality_assessment: Any = None,
+) -> dict[str, Any]:
+    if media_type != "image":
+        return report
+    is_general_pathway = (
+        report.get("pathway_not_validated") is True
+        or report.get("image_pathway") == "general_ai_image"
+    )
+    if (
+        not is_general_pathway
+        and _has_verified_portrait(quality_assessment or report.get("quality_assessment"))
+    ):
+        return report
+    sanitized = dict(report)
+    sanitized.update({
+        "image_pathway": "general_ai_image",
+        "pathway_not_validated": True,
+        "portrait_model_skipped": True,
+        "primary_model_id": None,
+        "primary_model_version": None,
+        "manipulation_score": None,
+        "score_type": "none",
+        "assessment_category": _NON_PORTRAIT_TEMPORARY_ASSUMPTION,
+        "assessment_rationale": _NON_PORTRAIT_EXPLANATION,
+        "summary_explanation": _NON_PORTRAIT_EXPLANATION,
+        "what_it_means": _NON_PORTRAIT_EXPLANATION,
+        "authenticity_vs_scam_note": RISK_ASSESSMENT_UNAVAILABLE,
+        "risk_assessment_status": "unavailable",
+        "ai_generation_confidence": "Unavailable",
+        "score_represents": "AI-generation confidence: Unavailable.",
+        "confidence_note": (
+            "AI-generation confidence: Unavailable. This result is a temporary assumption, not a model-verified finding."
+        ),
+        "recommended_action": (
+            "Do not treat this result as evidence that the image is genuine or AI-generated. "
+            "Use a validated general AI-image detector when one becomes available."
+        ),
+        "what_to_do_next": (
+            "Do not treat this result as evidence that the image is genuine or AI-generated. "
+            "Use a validated general AI-image detector when one becomes available."
+        ),
+        "reliability_status": "Temporary assumption — not model verified",
+        "model_unavailable": bool(report.get("model_unavailable", False)),
+        "validated_scope": (
+            "The validated portrait detector applies only to clear human portraits. General AI-image "
+            "detection for logos, artwork, illustrations, and non-portrait images is not yet validated."
+        ),
+        "model_limitations": GENERAL_AI_IMAGE_STATUS_NOTE,
+        "why_result_given": [
+            "Temporary demonstration rule: absence of a suitable human face triggered this assumption; it is not evidence that the image was AI-generated.",
+            _NON_PORTRAIT_EXPLANATION,
+        ],
+        "detector_outputs": [
+            {
+                "agent": "general_ai_image_router",
+                "status": "temporary_assumption_not_model_verified",
+                "image_pathway": "general_ai_image",
+                "portrait_model_skipped": True,
+                "model_id": None,
+                "model_version": None,
+                "task_scope": "general_ai_generated_image_detection",
+                "raw_manipulation_score": None,
+                "raw_authentic_score": None,
+                "score_is_calibrated": False,
+                "error": GENERAL_AI_IMAGE_UNAVAILABLE_MESSAGE,
+            }
+        ],
+        "modality_summaries": {
+            "general_ai_image": {
+                "title": "General AI-Image Check (Logos, Artwork & Photos)",
+                "pathway_id": "general_ai_image",
+                "status": "not_validated",
+                "category": _NON_PORTRAIT_TEMPORARY_ASSUMPTION,
+                "score": None,
+                "score_pct": None,
+                "scope_note": GENERAL_AI_IMAGE_UNAVAILABLE_MESSAGE,
+                "summary": _NON_PORTRAIT_EXPLANATION,
+            }
+        },
+    })
+    safe_evidence = [
+        item for item in report.get("evidence_items", [])
+        if item.get("source_agent") != "image_analysis_agent"
+        and item.get("category") not in {
+            "model_score",
+            "face_crop_analysis",
+            "ai_generated_check",
+        }
+    ]
+    safe_evidence.append({
+        "source_agent": "general_ai_image_router",
+        "severity": "limitation",
+        "category": "temporary_assumption_not_model_verified",
+        "message": GENERAL_AI_IMAGE_UNAVAILABLE_MESSAGE,
+    })
+    sanitized["evidence_items"] = safe_evidence
+    sanitized["contradictions"] = [
+        item for item in report.get("contradictions", [])
+        if "portrait" not in str(item).lower() and "face crop" not in str(item).lower()
+    ]
+    return sanitized
+
+
+def _sanitize_video_report(report: dict[str, Any], media_type: str) -> dict[str, Any]:
+    """Remove unsuitable audio model output from API, history, and PDF data."""
+    if not _has_unsuitable_video_audio(report, media_type):
+        return report
+
+    sanitized = dict(report)
+    modalities = dict(report.get("modality_summaries") or {})
+    audio_summary = dict(modalities.get("audio") or {})
+    suitability_reasons = audio_summary.get("speech_suitability_reasons") or []
+    audio_summary.update({
+        "title": "Audio Analysis (Extracted Track)",
+        "status": "withheld",
+        "score": None,
+        "score_pct": None,
+        "raw_score_withheld": True,
+        "speech_suitable": False,
+        "analysis_status": "not_performed",
+        "summary": _AUDIO_NOT_PERFORMED,
+        "speech_suitability_reasons": suitability_reasons,
+    })
+    modalities["audio"] = audio_summary
+    sanitized["modality_summaries"] = modalities
+
+    sanitized["detector_outputs"] = [
+        detector for detector in report.get("detector_outputs", [])
+        if "audio" not in str(detector.get("agent", "")).lower()
+    ]
+
+    safe_why: list[str] = []
+    for line in report.get("why_result_given", []):
+        text = str(line)
+        lower = text.lower()
+        if "audio" in lower and any(
+            marker in lower
+            for marker in ("raw score", "spoof score", "synthetic-speech score")
+        ):
+            continue
+        safe_why.append(text)
+    if not any(_AUDIO_NOT_PERFORMED in line for line in safe_why):
+        safe_why.append(_AUDIO_NOT_PERFORMED)
+    safe_why.extend(str(reason) for reason in suitability_reasons if str(reason) not in safe_why)
+    sanitized["why_result_given"] = safe_why
+
+    safe_evidence: list[dict[str, Any]] = []
+    for item in report.get("evidence_items", []):
+        category = item.get("category")
+        source = str(item.get("source_agent", "")).lower()
+        if category == "video_audio_score" or "audio_analysis_agent" in source:
+            continue
+        if category == "video_audio_non_speech":
+            item = dict(item)
+            item["message"] = _AUDIO_NOT_PERFORMED
+        safe_evidence.append(item)
+    sanitized["evidence_items"] = safe_evidence
+    for key in ("assessment_rationale", "summary_explanation", "what_it_means", "score_represents"):
+        if key in sanitized:
+            sanitized[key] = _sanitize_audio_explanation(sanitized[key])
+
+    visual_summary = modalities.get("visual") or {}
+    visual_score = visual_summary.get("score")
+    if visual_score is None:
+        sanitized["manipulation_score"] = None
+        sanitized["score_type"] = "none"
+        sanitized["assessment_category"] = _VIDEO_INCONCLUSIVE
+        sanitized["assessment_rationale"] = (
+            "The visual analysis was unavailable and the extracted audio did not pass "
+            "speech-suitability checks, so SecureX could not issue an overall score."
+        )
+        sanitized["what_it_means"] = sanitized["assessment_rationale"]
+        sanitized["score_represents"] = (
+            "No overall score was issued because visual analysis was unavailable and the "
+            "extracted audio did not pass speech-suitability checks."
+        )
+        sanitized["primary_model_id"] = None
+        sanitized["primary_model_version"] = None
+    else:
+        sanitized["manipulation_score"] = visual_score
+        sanitized["score_type"] = "uncalibrated_model_score"
+
+    return sanitized
+
+
+def _sanitize_video_evidence(
+    items: list[dict[str, Any]],
+    report: dict[str, Any],
+    media_type: str,
+) -> list[dict[str, Any]]:
+    if not _has_unsuitable_video_audio(report, media_type):
+        return items
+    reasons = (
+        (report.get("modality_summaries") or {}).get("audio", {}).get("speech_suitability_reasons")
+        or []
+    )
+    safe_items: list[dict[str, Any]] = []
+    for original in items:
+        category = original.get("category")
+        source = str(original.get("source_agent", "")).lower()
+        if category == "video_audio_score" or "audio_analysis_agent" in source:
+            continue
+        item = dict(original)
+        if category == "video_audio_non_speech":
+            message = _AUDIO_NOT_PERFORMED
+            if reasons:
+                message += " " + " ".join(str(reason) for reason in reasons)
+            item["message"] = message
+        else:
+            item["message"] = _sanitize_audio_explanation(item.get("message", ""))
+        safe_items.append(item)
+    return safe_items
+
+
+def _sanitize_non_portrait_image_evidence(
+    items: list[dict[str, Any]],
+    report: dict[str, Any],
+    media_type: str,
+) -> list[dict[str, Any]]:
+    if not (
+        media_type == "image"
+        and report.get("pathway_not_validated") is True
+        and report.get("image_pathway") == "general_ai_image"
+    ):
+        return items
+
+    safe_items = [
+        item for item in items
+        if item.get("source_agent") != "image_analysis_agent"
+        and item.get("category") not in {
+            "model_score",
+            "face_crop_analysis",
+            "ai_generated_check",
+        }
+    ]
+    if not any(item.get("category") == "general_ai_pathway_unvalidated" for item in safe_items):
+        safe_items.append({
+            "source_agent": "general_ai_image_router",
+            "severity": "limitation",
+            "category": "general_ai_pathway_unvalidated",
+            "message": GENERAL_AI_IMAGE_STATUS_NOTE,
+        })
+    return safe_items
 
 
 def _record_media_awareness_if_eligible(
@@ -246,6 +555,41 @@ def _persist_media_report(
 
 
 def _serialize_record(record: MediaAnalysis, include_details: bool = False) -> dict[str, Any]:
+    report_blob: dict[str, Any] = {}
+    quality_assessment: Any = None
+    try:
+        stored_report = json.loads(record.report_json) if record.report_json else {}
+        quality_assessment = (
+            json.loads(record.quality_summary_json)
+            if record.quality_summary_json
+            else None
+        )
+        stored_report = _sanitize_non_portrait_image_report(
+            stored_report, record.media_type, quality_assessment
+        )
+        report_blob = _sanitize_video_report(stored_report, record.media_type)
+    except Exception:
+        report_blob = (
+            _sanitize_non_portrait_image_report(
+                {
+                    "image_pathway": "general_ai_image",
+                    "pathway_not_validated": True,
+                    "manipulation_score": None,
+                    "detector_outputs": [],
+                },
+                record.media_type,
+            )
+            if record.media_type == "image"
+            else {}
+        )
+
+    unsuitable_video_audio = _has_unsuitable_video_audio(report_blob, record.media_type)
+    unsupported_image = (
+        record.media_type == "image"
+        and report_blob.get("pathway_not_validated") is True
+        and report_blob.get("image_pathway") == "general_ai_image"
+    )
+    visual_score = (report_blob.get("modality_summaries") or {}).get("visual", {}).get("score")
     data: dict[str, Any] = {
         "id": record.id,
         "media_type": record.media_type,
@@ -253,30 +597,51 @@ def _serialize_record(record: MediaAnalysis, include_details: bool = False) -> d
         "media_sha256": record.media_sha256,
         "file_size_bytes": record.file_size_bytes,
         "mime_type": record.mime_type,
-        "assessment_category": record.assessment_category,
-        "primary_model_id": record.primary_model_id,
-        "primary_model_version": record.primary_model_version,
+        "assessment_category": report_blob.get("assessment_category", record.assessment_category),
+        "image_pathway": report_blob.get("image_pathway"),
+        "requested_image_mode": report_blob.get("requested_image_mode"),
+        "pathway_not_validated": bool(report_blob.get("pathway_not_validated", False)),
+        "portrait_model_skipped": bool(report_blob.get("portrait_model_skipped", False)),
+        "risk_assessment_status": report_blob.get("risk_assessment_status"),
+        "ai_generation_confidence": report_blob.get(
+            "ai_generation_confidence",
+            "Unavailable" if unsupported_image else None,
+        ),
+        "authenticity_vs_scam_note": report_blob.get(
+            "authenticity_vs_scam_note",
+            "Authenticity detection and scam-risk assessment are separate tasks. AI-generated or edited media is not automatically fraudulent or dangerous.",
+        ),
+        "primary_model_id": report_blob.get("primary_model_id", record.primary_model_id),
+        "primary_model_version": report_blob.get("primary_model_version", record.primary_model_version),
         "manipulation_score": (
-            float(record.manipulation_score)
-            if record.manipulation_score is not None
+            float(
+                visual_score
+                if unsuitable_video_audio
+                else report_blob.get("manipulation_score")
+                if unsupported_image
+                else record.manipulation_score
+            )
+            if (
+                visual_score
+                if unsuitable_video_audio
+                else report_blob.get("manipulation_score")
+                if unsupported_image
+                else record.manipulation_score
+            ) is not None
             else None
         ),
+        "score_type": report_blob.get("score_type", "uncalibrated_model_score" if record.manipulation_score is not None else "none"),
         "score_is_calibrated": record.score_is_calibrated == "true",
-        "confidence_note": record.confidence_note,
-        "summary_explanation": record.summary_explanation,
-        "recommended_action": record.recommended_action,
+        "confidence_note": report_blob.get("confidence_note", record.confidence_note),
+        "summary_explanation": report_blob.get("assessment_rationale", record.summary_explanation),
+        "recommended_action": report_blob.get("recommended_action", record.recommended_action),
         "processing_time_ms": record.processing_time_ms,
         "temp_file_deleted": record.temp_file_deleted == "true",
         "created_at": record.created_at.isoformat() if record.created_at else None,
     }
     if include_details:
-        report_blob = {}
-        try:
-            report_blob = json.loads(record.report_json) if record.report_json else {}
-        except Exception:
-            report_blob = {}
         data["quality_assessment"] = (
-            json.loads(record.quality_summary_json)
+            quality_assessment
             if record.quality_summary_json
             else None
         )
@@ -295,18 +660,29 @@ def _serialize_record(record: MediaAnalysis, include_details: bool = False) -> d
         data["detector_outputs"] = report_blob.get("detector_outputs", [])
         # Plain-English report fields (safe defaults for any older stored rows)
         data["model_unavailable"] = report_blob.get("model_unavailable", False)
+        data["validated_scope"] = report_blob.get("validated_scope")
+        data["model_limitations"] = report_blob.get("model_limitations")
+        data["authenticity_vs_scam_note"] = report_blob.get(
+            "authenticity_vs_scam_note",
+            "Authenticity detection and scam-risk assessment are separate tasks. AI-generated or edited media is not automatically fraudulent or dangerous.",
+        )
         data["what_it_means"] = report_blob.get("what_it_means") or record.summary_explanation
         data["why_result_given"] = report_blob.get("why_result_given", [])
         data["what_to_do_next"] = report_blob.get("what_to_do_next") or record.recommended_action
         data["score_represents"] = report_blob.get("score_represents", "")
-        data["score_type"] = report_blob.get("score_type", "uncalibrated_model_score")
         data["reliable_confidence_available"] = report_blob.get("reliable_confidence_available", False)
+        data["ai_generation_confidence"] = report_blob.get(
+            "ai_generation_confidence",
+            "Unavailable" if unsupported_image else None,
+        )
         data["reliability_status"] = report_blob.get("reliability_status", "Limited (uncalibrated score — no statistical confidence guarantee)")
         data["modality_summaries"] = report_blob.get("modality_summaries", {})
         data["video_disclosure"] = report_blob.get("video_disclosure")
         data["identity_disclaimer"] = report_blob.get("identity_disclaimer")
-        data["assessment_rationale"] = record.summary_explanation
-        data["evidence_items"] = [
+        data["assessment_rationale"] = report_blob.get(
+            "assessment_rationale", record.summary_explanation
+        )
+        stored_evidence = [
             {
                 "source_agent": ev.source_agent,
                 "severity": ev.severity,
@@ -315,6 +691,28 @@ def _serialize_record(record: MediaAnalysis, include_details: bool = False) -> d
             }
             for ev in record.evidence_items
         ]
+        data["evidence_items"] = _sanitize_non_portrait_image_evidence(
+            stored_evidence, report_blob, record.media_type
+        )
+        data["evidence_items"] = _sanitize_video_evidence(
+            data["evidence_items"], report_blob, record.media_type
+        )
+        if unsupported_image:
+            try:
+                old_tools = json.loads(record.tools_executed_json) if record.tools_executed_json else []
+            except (TypeError, json.JSONDecodeError):
+                old_tools = []
+            data["tools_executed"] = [
+                tool for tool in old_tools
+                if tool.get("agent") != "image_analysis_agent"
+            ] + [{
+                "agent": "general_ai_image_router",
+                "status": "not_validated",
+                "processing_time_ms": 0,
+            }]
+        data["assessment_rationale"] = report_blob.get(
+            "assessment_rationale", record.summary_explanation
+        )
     return data
 
 
@@ -324,11 +722,19 @@ async def _handle_media_upload(
     consent_acknowledged: bool,
     db: Session,
     current_user: User,
+    image_mode: str = IMAGE_MODE_AUTO,
 ) -> dict[str, Any]:
     if not consent_acknowledged:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Explicit user consent is required before uploading media for local analysis.",
+        )
+
+    normalized_mode = (image_mode or IMAGE_MODE_AUTO).strip().lower()
+    if media_type == "image" and normalized_mode not in ALLOWED_IMAGE_MODES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid image_mode '{image_mode}'. Allowed values: auto, general_ai, portrait.",
         )
 
     raw_bytes = await file.read()
@@ -349,7 +755,7 @@ async def _handle_media_upload(
     try:
         # Acquire lock so concurrent heavy inferences do not exhaust laptop RAM
         with _INFERENCE_LOCK:
-            report = media_orchestrator.analyze(file_info, media_type)
+            report = media_orchestrator.analyze(file_info, media_type, image_mode=normalized_mode)
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -357,6 +763,11 @@ async def _handle_media_upload(
         )
     finally:
         temp_deleted = safe_delete_file(temp_path)
+
+    report = _sanitize_non_portrait_image_report(
+        report, media_type, report.get("quality_assessment")
+    )
+    report = _sanitize_video_report(report, media_type)
 
     try:
         record, awareness_updated = _persist_media_report(
@@ -397,10 +808,11 @@ def get_model_status():
 async def analyze_image(
     file: UploadFile = File(...),
     consent: bool = Form(default=True),
+    image_mode: str = Form(default=IMAGE_MODE_AUTO),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return await _handle_media_upload("image", file, consent, db, current_user)
+    return await _handle_media_upload("image", file, consent, db, current_user, image_mode=image_mode)
 
 
 @router.post("/analyze/audio")
